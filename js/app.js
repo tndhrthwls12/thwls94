@@ -932,6 +932,31 @@ const App = (() => {
     $('export-dialog').showModal();
   }
 
+  // PDF 인쇄 화면을 연다: 날짜마다 화면과 같은 카드 순서로 (buildDayEntries)
+  async function openPrint() {
+    const trip = await DB.get('trips', currentTripId);
+    if (!trip) return;
+    const [items, stays, slots] = await Promise.all([
+      DB.getAllBy('items', 'tripId', trip.id),
+      DB.getAllBy('stays', 'tripId', trip.id),
+      DB.getAllBy('staySlots', 'tripId', trip.id),
+    ]);
+    const days = Utils.dateRange(trip.startDate, trip.endDate)
+      .map((date) => ({ date, entries: buildDayEntries(date, items, stays, slots) }));
+    PrintView.render({ trip, items, stays, days });
+    $('export-dialog').close();
+    $('screen-detail').hidden = true;
+    $('screen-print').hidden = false;
+    window.scrollTo(0, 0);
+  }
+
+  // 인쇄 화면 닫기 → 보던 일정으로
+  function closePrint() {
+    $('screen-print').hidden = true;
+    $('print-pages').innerHTML = '';
+    $('screen-detail').hidden = false;
+  }
+
   // 이 여행을 앱 저장 파일로 내보낸다
   async function exportCurrentTrip(how) {
     const trip = await DB.get('trips', currentTripId);
@@ -1264,6 +1289,9 @@ const App = (() => {
       if (b) exportCurrentTrip(b.dataset.export);
     });
     $('btn-export-close').addEventListener('click', () => $('export-dialog').close());
+    $('btn-export-pdf').addEventListener('click', openPrint);
+    $('btn-print-close').addEventListener('click', closePrint);
+    $('btn-print-go').addEventListener('click', () => PrintView.print());
     // '모든 여행 백업' 버튼: 목록 위 알림과 설정 창에 있다
     document.addEventListener('click', (e) => {
       const b = e.target.closest('[data-backup]');

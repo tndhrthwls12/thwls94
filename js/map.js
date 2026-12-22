@@ -229,10 +229,42 @@ const TravelMap = (() => {
     }));
   }
 
+  // ===== PDF용 지도 그림 (구글 정적 지도, Maps Static API) =====
+
+  // 그날 카드로 지도 그림 주소를 만든다. 키가 없거나 핀이 없으면 ''
+  // 화면 지도와 같은 규칙(planDay): 장소 = 숫자(10번째부터 A, B…), 방문 = 연두, 숙소 = 주황 H, 선 = 카드 순서
+  // 정적 지도는 점선을 못 그려서 실선으로 잇는다
+  function staticMapUrl(entries, width = 640, height = 360) {
+    if (!apiKey) return '';
+    const plan = planDay(entries);
+    if (!plan.pins.length) return '';
+    const ll = (p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+    const params = [
+      `size=${width}x${height}`, 'scale=2', 'language=ko', 'maptype=roadmap',
+      'key=' + encodeURIComponent(apiKey),
+    ];
+    let n = 0;
+    plan.pins.forEach((p) => {
+      let style;
+      if (p.kind === 'stay') style = 'color:0xf39a3d|label:H';
+      else {
+        n++;
+        const label = n <= 9 ? String(n) : String.fromCharCode(64 + n - 9); // 10 → A
+        style = `color:${p.kind === 'visited' ? '0x6fba45' : '0x333333'}|label:${n <= 35 ? label : ''}`;
+      }
+      params.push('markers=' + encodeURIComponent(`${style}|${ll(p.pos)}`));
+    });
+    if (plan.path.length > 1) {
+      params.push('path=' + encodeURIComponent('color:0x3a7bd5cc|weight:4|' + plan.path.map(ll).join('|')));
+    }
+    if (plan.pins.length === 1) params.push('zoom=15');
+    return 'https://maps.googleapis.com/maps/api/staticmap?' + params.join('&');
+  }
+
   // 이 기기에 기억한 '지도 접기' 상태를 불러온다
   async function restore() {
     try { collapsed = !!(await DB.getMeta('mapCollapsed')); } catch (e) { collapsed = false; }
   }
 
-  return { setKey, hasKey, restore, show, showDay, searchPlaces, planDay };
+  return { setKey, hasKey, restore, show, showDay, searchPlaces, planDay, staticMapUrl };
 })();

@@ -886,3 +886,69 @@ input.masked { -webkit-text-security: disc; text-security: disc; }
   background: var(--surface);
 }
 .btn-left { margin-right: auto; }
+
+/* ===== PDF 인쇄 화면 (1-4단계 ④) ===== */
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.print-toolbar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.print-toolbar-text b { font-size: 15px; }
+.print-toolbar-text small { font-size: 11px; color: var(--text-sub); }
+#print-pages { padding: 12px; background: var(--bg); }
+.print-page {
+  background: #fff;
+  padding: 20px 16px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.print-cover h1 { font-size: 24px; margin: 0 0 12px; }
+.print-page h2 { font-size: 17px; margin: 18px 0 8px; }
+.print-day h2 { margin-top: 0; }
+.print-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
+.print-info dt { color: var(--text-sub); }
+.print-info dd { margin: 0; }
+.print-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.print-table th, .print-table td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: top; }
+.print-table th { color: var(--text-sub); font-weight: 600; }
+.print-table .nowrap { white-space: nowrap; }
+.muted { color: #aaa; }
+.print-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-weight: 600;
+}
+.print-note { margin: 0; font-size: 11px; color: var(--text-sub); }
+.print-map { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 10px; border: 1px solid var(--line); }
+.print-map-missing { margin: 0 0 10px; padding: 10px; border-radius: 6px; background: #fff6e8; font-size: 12px; color: #8a5200; }
+.print-daycost { margin: 10px 0 0; font-size: 13px; color: var(--text-sub); text-align: right; }
+.print-daycost b { color: var(--text); }
+/* 인쇄 화면의 카드: 버튼·손잡이는 빼고 펼친 내용만 */
+#screen-print .card-actions, #screen-print .drag-handle { display: none; }
+#screen-print .card-summary { cursor: default; padding-right: 12px; }
+
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body { background: #fff; height: auto; }
+  #app { max-width: none; box-shadow: none; }
+  #screen-list, #screen-detail, .print-toolbar, dialog { display: none !important; }
+  #print-pages { padding: 0; background: none; }
+  .print-page { box-shadow: none; border-radius: 0; margin: 0; padding: 0; break-after: page; }
+  .print-page:last-child { break-after: auto; }
+  .card, .print-table tr, .print-map { break-inside: avoid; }
+  .print-map { max-height: 75mm; object-fit: cover; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* 카드 색 띠·핀 색이 인쇄에도 나오게 */
+}
