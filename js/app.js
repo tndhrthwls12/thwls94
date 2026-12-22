@@ -37,10 +37,10 @@ const App = (() => {
     }
     currentTripId = trip.id;
     closeMenu();
+    // 첫 줄: '여행명 (여행지)' / 둘째 줄: 기간 날짜만 (상단을 두 줄로 짧게, 사용자 요청)
     $('detail-name').textContent = trip.name;
-    const sub = [Utils.formatPeriod(trip.startDate, trip.endDate)];
-    if (trip.destination) sub.push(trip.destination);
-    $('detail-sub').textContent = sub.join(' · ');
+    $('detail-dest').textContent = trip.destination ? `(${trip.destination})` : '';
+    $('detail-sub').textContent = Utils.periodParts(trip.startDate, trip.endDate).dates;
     TravelMap.show($('map-area'), trip);
 
     $('screen-list').hidden = true;

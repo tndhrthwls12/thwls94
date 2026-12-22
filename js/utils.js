@@ -64,13 +64,19 @@ const Utils = (() => {
     return list;
   }
 
-  // 여행 기간 표시: '2026.12.02 (수) ~ 12.05 (토) · 3박 4일'
-  function formatPeriod(startStr, endStr) {
+  // 여행 기간을 날짜 부분('2026.12.02 (수) ~ 12.05 (토)')과 길이 부분('3박 4일')으로 나눠 돌려준다
+  function periodParts(startStr, endStr) {
     const nights = daysBetween(startStr, endStr);
     const sameYear = startStr.slice(0, 4) === endStr.slice(0, 4);
     const endText = sameYear ? formatDate(endStr).slice(5) : formatDate(endStr);
     const length = nights === 0 ? '당일' : `${nights}박 ${nights + 1}일`;
-    return `${formatDate(startStr)} ~ ${endText} · ${length}`;
+    return { dates: `${formatDate(startStr)} ~ ${endText}`, length };
+  }
+
+  // 여행 기간 표시: '2026.12.02 (수) ~ 12.05 (토) · 3박 4일'
+  function formatPeriod(startStr, endStr) {
+    const p = periodParts(startStr, endStr);
+    return `${p.dates} · ${p.length}`;
   }
 
   // D-day 표시 글자와 종류를 돌려준다. 지난 여행이면 null
@@ -94,6 +100,6 @@ const Utils = (() => {
 
   return {
     newId, parseDate, toDateStr, todayStr, daysBetween, formatDate, formatTab, weekday,
-    dateRange, formatPeriod, dday, escapeHtml,
+    dateRange, periodParts, formatPeriod, dday, escapeHtml,
   };
 })();

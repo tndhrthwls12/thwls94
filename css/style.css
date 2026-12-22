@@ -207,7 +207,15 @@ h1, h2, p { margin: 0; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.detail-title p { font-size: 13px; color: var(--text-sub); margin-top: 2px; }
+.detail-dest { font-size: 14px; font-weight: 500; color: var(--text-sub); } /* 여행명 옆 (여행지) */
+.detail-title p {
+  font-size: 13px;
+  color: var(--text-sub);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .detail-map {
   min-height: 0;
