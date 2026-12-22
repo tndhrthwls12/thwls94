@@ -48,10 +48,16 @@ const Backup = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
+  // 공유용 파일: 안드로이드 크롬은 .json 파일 공유를 막는다('허가 거절됨'). 그래서 공유할 때만 내용은 같고
+  // 이름 끝만 .txt인 글자 파일로 보낸다. 불러오기는 .json·.txt 둘 다 받는다
+  function shareFile(text, name) {
+    return new File([text], name.replace(/\.json$/, '.txt'), { type: 'text/plain' });
+  }
+
   // 휴대폰 '공유하기'(카카오톡·드라이브 등)로 보낼 수 있는지
   function canShareFile() {
     try {
-      const f = new File(['{}'], 'test.json', { type: 'application/json' });
+      const f = shareFile('{}', 'test.json');
       return !!(navigator.canShare && navigator.canShare({ files: [f] }));
     } catch (e) {
       return false;
@@ -60,12 +66,15 @@ const Backup = (() => {
 
   // 공유하기로 보낸다. 사용자가 취소하면 false
   async function share(text, name) {
-    const file = new File([text], name, { type: 'application/json' });
+    const file = shareFile(text, name);
     try {
-      await navigator.share({ files: [file], title: name });
+      await navigator.share({ files: [file], title: file.name });
       return true;
     } catch (e) {
-      if (e && e.name === 'AbortError') return false;
+      if (e && e.name === 'AbortError') return false; // 사용자가 공유 창을 닫음
+      if (e && e.name === 'NotAllowedError') {
+        throw new Error("이 기기에서는 파일 공유가 막혀 있어요. '파일로 저장'을 써 주세요.");
+      }
       throw e;
     }
   }
@@ -107,7 +116,7 @@ const Backup = (() => {
     try {
       data = JSON.parse(await file.text());
     } catch (e) {
-      throw new Error('파일을 읽지 못했어요. 이 앱에서 내보낸 .json 파일인지 확인해 주세요.');
+      throw new Error('파일을 읽지 못했어요. 이 앱에서 내보낸 백업 파일(.json 또는 공유로 보낸 .txt)인지 확인해 주세요.');
     }
     if (!isObj(data) || data.app !== APP_ID || !Array.isArray(data.trips)) {
       throw new Error('이 앱의 저장 파일이 아니에요.');
