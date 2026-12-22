@@ -1184,6 +1184,8 @@ const App = (() => {
     $('btn-new-trip').addEventListener('click', () => openTripDialog());
     $('btn-menu').addEventListener('click', toggleMenu);
     $('btn-ledger').addEventListener('click', openLedger);
+    $('btn-checklist').addEventListener('click', () => { closeMenu(); Checklist.open(currentTripId); });
+    Checklist.init();
     $('btn-ledger-close').addEventListener('click', () => $('ledger-dialog').close());
     $('btn-edit-trip').addEventListener('click', editCurrentTrip);
     $('btn-delete-trip').addEventListener('click', deleteCurrentTrip);
