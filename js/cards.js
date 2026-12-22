@@ -92,6 +92,52 @@ const Cards = (() => {
   }
   const row = (...fields) => `<div class="field-row">${fields.join('')}</div>`;
 
+  // 지도 위치 (장소·숙소): 숨은 칸(장소 ID·위도·경도·찾은 이름) + '구글에서 위치 찾기' 버튼 + 찾은 후보 목록
+  // d._canSearch = 지도 키가 있어 찾기를 쓸 수 있는지
+  function placeSearchHtml(d) {
+    const num = (x) => (typeof x === 'number' ? String(x) : '');
+    const has = typeof d.lat === 'number' && typeof d.lng === 'number';
+    return `
+      <div class="place-search">
+        <input type="hidden" name="placeId" value="${esc(d.placeId || '')}">
+        <input type="hidden" name="lat" value="${num(d.lat)}">
+        <input type="hidden" name="lng" value="${num(d.lng)}">
+        <input type="hidden" name="placeLabel" value="${esc(d.placeLabel || '')}">
+        <div class="place-picked"${has ? '' : ' hidden'}>
+          <span>📍 지도 위치: <b class="place-picked-text">${esc(d.placeLabel || '저장됨')}</b></span>
+          <button type="button" class="link-btn" data-place-clear>지우기</button>
+        </div>
+        ${d._canSearch
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-place-search>🔍 구글에서 위치 찾기</button>'
+          : '<small class="field-hint">⚙ 설정에 지도 키를 넣으면, 이름으로 위치를 찾아 지도에 핀을 찍을 수 있어요.</small>'}
+        <ul class="place-results"></ul>
+      </div>`;
+  }
+
+  // 위치를 고르거나 지웠을 때: '지도 위치' 줄을 보이거나 숨기고, 후보 목록을 닫는다
+  function syncPlacePicked(form) {
+    const el = form.elements;
+    const box = form.querySelector('.place-search');
+    if (!box) return;
+    const has = el.lat.value !== '' && el.lng.value !== '';
+    box.querySelector('.place-picked').hidden = !has;
+    box.querySelector('.place-picked-text').textContent = el.placeLabel.value || '저장됨';
+    box.querySelector('.place-results').innerHTML = '';
+  }
+
+  // 숨은 칸에서 위치를 읽는다 (없으면 모두 null)
+  function readPlaceFields(el) {
+    const lat = el.lat && el.lat.value !== '' ? Number(el.lat.value) : null;
+    const lng = el.lng && el.lng.value !== '' ? Number(el.lng.value) : null;
+    const ok = Number.isFinite(lat) && Number.isFinite(lng);
+    return {
+      placeId: ok && el.placeId.value ? el.placeId.value : null,
+      lat: ok ? lat : null,
+      lng: ok ? lng : null,
+      placeLabel: ok ? el.placeLabel.value : '',
+    };
+  }
+
   // 시간 입력 칸: 오전/오후 없이 24시간제 'HH:MM' 글자로 받는다 (숫자 자판)
   function timeInput(name, value) {
     return `<input name="${name}" class="time-input" value="${esc(value || '')}" inputmode="numeric"
@@ -177,6 +223,7 @@ const Cards = (() => {
       return (
         slotField +
         field('숙소명', input('name', d.name, 'maxlength="60" placeholder="예: 삿포로 그랜드 호텔"'), { req: true }) +
+        placeSearchHtml(d) +
         locationFields(d, true) +
         row(field('체크인', dateSelect('checkIn', d.checkIn, dates), { req: true }),
           field('체크아웃', dateSelect('checkOut', d.checkOut, dates), { req: true })) +
@@ -189,6 +236,7 @@ const Cards = (() => {
       return (
         row(field('날짜', dateSelect('date', d.date, dates)), field('시간', timeInput('time', d.time))) +
         field('장소 이름', input('name', d.name, 'maxlength="60" placeholder="예: 오타루 운하"'), { req: true }) +
+        placeSearchHtml(d) +
         locationFields(d, false) +
         field('예약 상태', select('reservation', RESERVATIONS, d.reservation)) +
         bookingFields(d.booking, { cls: 'only-booked' }) +
@@ -279,6 +327,7 @@ const Cards = (() => {
         data: {
           name: v('name'), address: v('address'), mapUrl, checkIn: v('checkIn'), checkOut: v('checkOut'),
           cost, site: '', booking, memo: v('memo'), // site: 예전 '예약 사이트' 칸 (없앰, 예약 확인 위치로 옮겨짐)
+          ...readPlaceFields(el),
         },
         slotTime, // 이 날 이 카드의 시간 (숙소 정보와 따로 저장)
       };
@@ -291,6 +340,7 @@ const Cards = (() => {
         date: v('date'), time, name: v('name'), mapUrl,
         reservation, booking: reservation === 'done' ? booking : null,
         cost, memo: v('memo'), visited: el.visited.checked,
+        ...readPlaceFields(el),
       } };
     }
     if (!v('memo')) return { error: '메모 내용을 적어 주세요.' };
@@ -349,7 +399,9 @@ const Cards = (() => {
   function mapLink(x) {
     if (x.mapUrl && /^https?:\/\//i.test(x.mapUrl)) return x.mapUrl;
     const q = [x.name, x.address].filter(Boolean).join(' ');
-    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+    // 구글에서 찾은 장소면 그 장소 ID로 정확히 연다
+    const id = x.placeId ? '&query_place_id=' + encodeURIComponent(x.placeId) : '';
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) + id;
   }
 
   // 펼친 카드의 '항목: 내용' 줄들 (빈 항목은 건너뜀)
@@ -568,7 +620,7 @@ const Cards = (() => {
   }
 
   return {
-    TYPES, STAY_SLOTS, CURRENCIES, defaults, formHtml, initForm, syncForm, readForm, cardHtml, filterTimeTyping, normalizeTime,
+    TYPES, STAY_SLOTS, CURRENCIES, syncPlacePicked, defaults, formHtml, initForm, syncForm, readForm, cardHtml, filterTimeTyping, normalizeTime,
     shownArrival, autoSlotsFor, existingStayFormHtml, readExistingStayForm, sumCostText, stayCostDate, ledgerLabel, formatCost,
   };
 })();

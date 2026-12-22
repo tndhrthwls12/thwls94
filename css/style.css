@@ -236,6 +236,73 @@ h1, h2, p { margin: 0; }
 }
 .map-placeholder .icon { font-size: 32px; }
 .map-placeholder small { font-size: 12px; }
+.map-placeholder .btn { margin-top: 4px; }
+
+/* 구글 지도 (1-3단계) */
+.map-canvas { position: absolute; inset: 0; }
+.map-cover { position: absolute; inset: 0; z-index: 2; background: #e9ecef; }
+.map-note {   /* '이 날 지도에 표시할 장소가 없어요' 같은 안내 */
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  font-size: 12px;
+  color: #555;
+  pointer-events: none;
+}
+.map-toggle { /* 지도 접기·펼치기 */
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  font-family: inherit;
+  font-size: 12px;
+  color: #555;
+  cursor: pointer;
+}
+/* 접으면 지도 칸은 얇은 막대만 남고, 일정 칸이 그만큼 넓어진다 */
+#screen-detail.map-collapsed { grid-template-rows: 1fr 40px 1fr 8fr; }
+.map-collapsed .detail-map .map-canvas,
+.map-collapsed .detail-map .map-cover,
+.map-collapsed .detail-map .map-note { display: none; }
+.map-collapsed .map-toggle { top: 50%; right: 50%; transform: translate(50%, -50%); }
+
+/* 지도 핀: 장소 = 검은 동그라미 숫자, 방문한 장소 = 연두, 숙소 = 주황 집 */
+.map-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #333;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.map-pin.pin-visited { background: #6fba45; }
+.map-pin.pin-stay { background: #f39a3d; font-size: 14px; }
+
+/* 핀을 눌러 찾아간 카드를 잠깐 강조 */
+.card-flash { animation: card-flash 1.2s ease-out; }
+@keyframes card-flash {
+  0%, 30% { box-shadow: 0 0 0 3px rgba(58, 123, 213, 0.55); }
+  100% { box-shadow: 0 0 0 3px rgba(58, 123, 213, 0); }
+}
 
 .detail-tabs-wrap {
   min-height: 0;
@@ -637,6 +704,49 @@ p.field-hint { margin: -4px 0 12px; }
 .type-picker button:hover { border-color: var(--primary); }
 .type-picker b { font-size: 16px; }
 .type-picker small { font-size: 12px; color: var(--text-sub); }
+
+/* 입력 창의 '구글에서 위치 찾기' */
+.place-search { margin: -6px 0 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.place-picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #eef5ea;
+  font-size: 13px;
+}
+.place-picked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.link-btn {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--danger);
+  cursor: pointer;
+}
+.place-results { list-style: none; margin: 0; padding: 0; width: 100%; }
+.place-results:empty { display: none; }
+.place-results li + li { margin-top: 4px; }
+.place-results button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.place-results button:hover { background: var(--bg); }
+.place-results b { display: block; font-size: 14px; }
+.place-results small { display: block; font-size: 12px; color: var(--text-sub); }
+.place-msg { font-size: 13px; color: var(--text-sub); padding: 4px 0; }
+.settings-origin { margin: -4px 0 12px; overflow-wrap: anywhere; }
 
 .form-error {
   color: var(--danger);

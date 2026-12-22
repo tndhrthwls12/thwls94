@@ -44,7 +44,7 @@ const App = (() => {
     $('detail-name').textContent = trip.name;
     $('detail-dest').textContent = trip.destination ? `(${trip.destination})` : '';
     $('detail-sub').textContent = Utils.periodParts(trip.startDate, trip.endDate).dates;
-    TravelMap.show($('map-area'), trip);
+    TravelMap.show($('map-area'), trip, { onPinClick: focusCard, onSettings: openSettings });
 
     $('screen-list').hidden = true;
     $('screen-detail').hidden = false;
@@ -291,6 +291,17 @@ const App = (() => {
     if (courseDate !== selectedDate) course.scrollTop = 0; // 같은 날짜를 다시 그릴 때는 보던 위치 유지
     courseDate = selectedDate;
     setupDrag(trip);
+    TravelMap.showDay(trip, selectedDate, entries); // 지도: 같은 카드 순서로 숫자 핀·숙소 핀·점선
+  }
+
+  // 지도 핀을 누르면: 아래 일정 목록에서 그 카드가 보이게 옮기고 잠깐 강조한다
+  function focusCard(key) {
+    const card = $('course').querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.remove('card-flash');
+    void card.offsetWidth; // 강조 애니메이션을 처음부터 다시
+    card.classList.add('card-flash');
   }
 
   // 카드 오른쪽 손잡이(≡)를 잡고 끌어서 순서 바꾸기 (SortableJS 사용, 손잡이로만 잡혀서 화면 밀기와 헷갈리지 않음)
@@ -472,6 +483,7 @@ const App = (() => {
     const dates = Utils.dateRange(trip.startDate, trip.endDate);
     const values = record ? { ...record, _slot: slot } : Cards.defaults(type, selectedDate, dates);
     values._currency = trip.currency || 'KRW'; // 비용 칸에 미리 골라 둘 통화 = 여행의 대표 통화
+    values._canSearch = TravelMap.hasKey();   // 지도 키가 있으면 '구글에서 위치 찾기' 버튼
     $('item-dialog-title').textContent = `${Cards.TYPES[type].label} ${record ? '수정' : '추가'}`;
     $('item-type-picker').hidden = true;
     $('item-fields').innerHTML = Cards.formHtml(type, values, dates);
@@ -741,6 +753,87 @@ const App = (() => {
     $('btn-menu').setAttribute('aria-expanded', 'false');
   }
 
+  // ===== 설정 (목록 화면 ⚙) =====
+
+  // 설정 창을 연다: 구글 지도 API 키 (이 기기 브라우저에만 저장, 코드·GitHub에는 없음)
+  async function openSettings() {
+    const key = (await DB.getMeta('mapsApiKey')) || '';
+    const f = $('settings-form').elements;
+    f.mapsKey.value = key;
+    $('settings-origin').textContent = location.protocol === 'file:'
+      ? '지금은 PC 파일로 열려 있어요. 지도는 인터넷 주소(GitHub Pages)로 열었을 때만 보여요.'
+      : `구글 클라우드의 '웹사이트 제한'에 이 주소를 넣어 주세요: ${location.origin}/*`;
+    $('settings-error').hidden = true;
+    $('settings-dialog').showModal();
+  }
+
+  // 설정 저장: 키가 바뀌면 지도 프로그램을 새 키로 다시 불러와야 해서 화면을 새로 연다
+  async function saveSettings(event) {
+    event.preventDefault();
+    const key = $('settings-form').elements.mapsKey.value.trim();
+    if (key && !/^[A-Za-z0-9_-]{30,60}$/.test(key)) {
+      $('settings-error').textContent = '키 모양이 이상해요. 구글 클라우드에서 복사한 키(보통 AIza로 시작)를 그대로 붙여 넣어 주세요.';
+      $('settings-error').hidden = false;
+      return;
+    }
+    const old = (await DB.getMeta('mapsApiKey')) || '';
+    await DB.setMeta('mapsApiKey', key);
+    $('settings-dialog').close();
+    if (key !== old) location.reload();
+  }
+
+  // 장소·숙소 입력 창의 '구글에서 위치 찾기': 이름으로 찾아 후보를 보여 준다
+  async function searchPlaceInForm() {
+    const form = $('item-form');
+    const box = form.querySelector('.place-search');
+    const list = box.querySelector('.place-results');
+    const name = form.elements.name.value.trim();
+    if (!name) { list.innerHTML = '<li class="place-msg">먼저 이름을 적어 주세요.</li>'; return; }
+    list.innerHTML = '<li class="place-msg">찾는 중…</li>';
+    try {
+      // 이 여행에서 이미 위치를 찾은 곳 근처를 먼저 찾는다
+      const [items, stays] = await Promise.all([
+        DB.getAllBy('items', 'tripId', currentTripId),
+        DB.getAllBy('stays', 'tripId', currentTripId),
+      ]);
+      const near = [...items, ...stays].find((r) => typeof r.lat === 'number' && typeof r.lng === 'number');
+      const results = await TravelMap.searchPlaces(name, near ? { lat: near.lat, lng: near.lng } : null);
+      itemDialog.placeResults = results;
+      list.innerHTML = results.length
+        ? results.map((r, i) => `
+            <li><button type="button" data-place-pick="${i}">
+              <b>${Utils.escapeHtml(r.name)}</b><small>${Utils.escapeHtml(r.address)}</small>
+            </button></li>`).join('')
+        : '<li class="place-msg">찾지 못했어요. 이름을 조금 바꿔(예: 현지어, 지역명 붙이기) 다시 찾아 보세요.</li>';
+    } catch (e) {
+      list.innerHTML = `<li class="place-msg">${Utils.escapeHtml(e.message || '찾지 못했어요')}</li>`;
+    }
+  }
+
+  // 찾은 후보 하나를 고르면: 위치(장소 ID·위도·경도)를 칸에 넣는다. 링크·주소가 비어 있으면 채워 준다
+  function pickPlaceInForm(index) {
+    const r = itemDialog && itemDialog.placeResults && itemDialog.placeResults[index];
+    if (!r) return;
+    const f = $('item-form').elements;
+    f.placeId.value = r.placeId;
+    f.lat.value = r.lat;
+    f.lng.value = r.lng;
+    f.placeLabel.value = [r.name, r.address].filter(Boolean).join(' · ');
+    if (!f.mapUrl.value.trim()) {
+      f.mapUrl.value = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r.name) +
+        '&query_place_id=' + encodeURIComponent(r.placeId);
+    }
+    if (f.address && !f.address.value.trim()) f.address.value = r.address;
+    Cards.syncPlacePicked($('item-form'));
+  }
+
+  // 저장된 위치 지우기 (잘못 골랐을 때)
+  function clearPlaceInForm() {
+    const f = $('item-form').elements;
+    ['placeId', 'lat', 'lng', 'placeLabel'].forEach((n) => { f[n].value = ''; });
+    Cards.syncPlacePicked($('item-form'));
+  }
+
   // ===== 가계부 (⋯ 메뉴) =====
 
   // 일자별로 비용이 있는 항목을 정리하고, 날짜별 소계와 여행 총경비를 보여 준다
@@ -940,6 +1033,10 @@ const App = (() => {
     });
     // 숙소: 기존 숙소 / 새 숙소 고르기
     $('item-fields').addEventListener('click', (e) => {
+      if (e.target.closest('[data-place-search]')) return searchPlaceInForm();
+      const pick = e.target.closest('[data-place-pick]');
+      if (pick) return pickPlaceInForm(Number(pick.dataset.placePick));
+      if (e.target.closest('[data-place-clear]')) return clearPlaceInForm();
       const b = e.target.closest('[data-stay-choice]');
       if (!b) return;
       if (b.dataset.stayChoice === 'existing') showExistingStayForm();
@@ -982,6 +1079,10 @@ const App = (() => {
     $('btn-trip-cancel').addEventListener('click', () => $('trip-dialog').close());
     $('trip-form').addEventListener('submit', saveTrip);
     $('btn-back').addEventListener('click', showList);
+    $('btn-settings').addEventListener('click', openSettings);
+    $('settings-form').addEventListener('submit', saveSettings);
+    $('btn-settings-cancel').addEventListener('click', () => $('settings-dialog').close());
+    $('btn-settings-clear').addEventListener('click', () => { $('settings-form').elements.mapsKey.value = ''; });
     $('btn-import').addEventListener('click', () => {
       alert('불러오기는 1-4단계(내보내기·불러오기)에서 만들어요.');
     });
@@ -999,9 +1100,13 @@ const App = (() => {
       if (card) showDetail(card.dataset.id);
     });
 
-    showList().catch((e) => {
-      alert('저장된 데이터를 읽지 못했어요: ' + e.message);
-    });
+    Promise.all([DB.getMeta('mapsApiKey'), TravelMap.restore()])
+      .then(([key]) => TravelMap.setKey(key))
+      .catch(() => {}) // 키를 못 읽으면 '지도 키가 아직 없어요'로 보인다
+      .then(showList)
+      .catch((e) => {
+        alert('저장된 데이터를 읽지 못했어요: ' + e.message);
+      });
   }
 
   return { init, showList, showDetail };

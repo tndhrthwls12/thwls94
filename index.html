@@ -14,6 +14,7 @@
       <header class="list-header">
         <h1>나의 여행</h1>
         <div class="list-actions">
+          <button type="button" id="btn-settings" class="btn-icon" aria-label="설정" title="설정">⚙</button>
           <button type="button" id="btn-import" class="btn btn-ghost">불러오기</button>
           <button type="button" id="btn-new-trip" class="btn btn-primary">+ 새 여행</button>
         </div>
@@ -145,6 +146,29 @@
         <button type="button" id="btn-stay-delete-all" class="btn btn-ghost btn-left danger-text" hidden>숙소 전체 삭제</button>
         <button type="button" id="btn-item-cancel" class="btn btn-ghost">취소</button>
         <button type="submit" id="btn-item-save" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== 설정 창 (목록 화면 ⚙): 구글 지도 API 키 ===== -->
+  <dialog id="settings-dialog" class="dialog">
+    <form id="settings-form" method="dialog" novalidate>
+      <h2>⚙ 설정</h2>
+      <label class="field">
+        <span>구글 지도 API 키</span>
+        <input type="text" name="mapsKey" autocomplete="off" autocapitalize="off" spellcheck="false"
+          placeholder="AIza로 시작하는 키를 붙여 넣어 주세요">
+        <small class="field-hint">
+          이 기기의 브라우저 안에만 저장돼요. 앱 코드나 GitHub에는 올라가지 않아요.
+          PC·휴대폰마다 한 번씩 넣어 주세요.
+        </small>
+      </label>
+      <p id="settings-origin" class="field-hint settings-origin"></p>
+      <p id="settings-error" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-settings-clear" class="btn btn-ghost btn-left danger-text">키 지우기</button>
+        <button type="button" id="btn-settings-cancel" class="btn btn-ghost">취소</button>
+        <button type="submit" class="btn btn-primary">저장</button>
       </div>
     </form>
   </dialog>
