@@ -856,10 +856,11 @@ const App = (() => {
     $('backup-banner').hidden = !text;
   }
 
-  // '공유로 보내기' 버튼은 휴대폰처럼 파일 공유가 되는 기기에서만 보인다
+  // '메일로 보내기'(휴대폰 공유) 버튼과 안내는 휴대폰처럼 파일 공유가 되는 기기에서만 보인다
+  // 공유는 메일 앱으로만 파일이 제대로 갔다(카카오톡은 빈 글, 구글 드라이브는 안 올라감, 사용자 확인) → 이름을 '메일로 보내기'로
   function showShareButtons(root) {
     const ok = Backup.canShareFile();
-    root.querySelectorAll('[data-backup="share"], [data-export="share"]').forEach((b) => { b.hidden = !ok; });
+    root.querySelectorAll('[data-backup="share"], [data-export="share"], .share-hint').forEach((b) => { b.hidden = !ok; });
   }
 
   // 모든 여행 백업 (알림·설정 창의 버튼)
@@ -870,7 +871,7 @@ const App = (() => {
       await renderBackupBanner();
       await updateLastBackupText();
       alert(how === 'share'
-        ? `여행 ${n}개를 백업 파일로 보냈어요.`
+        ? `여행 ${n}개를 백업 파일로 보냈어요. 메일함에 파일이 왔는지 확인해 주세요.`
         : `여행 ${n}개를 백업 파일로 저장했어요.\n휴대폰은 '다운로드' 폴더에 있어요. 구글 드라이브 등 다른 곳에도 한 부 옮겨 두면 더 안전해요.`);
     } catch (e) {
       alert('백업하지 못했어요: ' + e.message);
