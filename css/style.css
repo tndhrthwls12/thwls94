@@ -720,6 +720,56 @@ p.field-hint { margin: -4px 0 12px; }
 .type-picker b { font-size: 16px; }
 .type-picker small { font-size: 12px; color: var(--text-sub); }
 
+/* 백업 알림 (여행 목록 위) */
+.backup-banner {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff6e8;
+  border: 1px solid #f5d9ae;
+}
+.backup-banner p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #8a5200; }
+.backup-banner-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* 설정 창 · 내보내기 창 */
+.settings-section, .export-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.settings-label { font-size: 14px; font-weight: 600; }
+/* 설정 창의 지도 키: 글자 대신 ●로 가린다 (비밀번호 칸으로 만들면 크롬이 '비밀번호 저장'을 물어서 이 방법을 씀) */
+input.masked { -webkit-text-security: disc; text-security: disc; }
+.inline-row > .btn-sm:last-child { flex: none; }
+.export-option b { font-size: 15px; }
+.export-option.disabled { opacity: 0.5; }
+
+/* 불러오기 창: 파일 속 여행 목록 */
+.import-list { list-style: none; margin: 8px 0 14px; padding: 0; }
+.import-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.import-list b { font-size: 15px; }
+.import-list small { font-size: 12px; color: var(--text-sub); }
+.import-list .import-warn { color: #c26a12; }
+.import-list select {
+  margin-top: 4px;
+  font-family: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
 /* 입력 창의 '구글에서 위치 찾기' */
 .place-search { margin: -6px 0 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .place-picked {

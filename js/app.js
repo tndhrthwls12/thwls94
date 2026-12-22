@@ -9,6 +9,7 @@ const App = (() => {
   const expandedKeys = new Set(); // 펼쳐 둔 카드들
   let itemDialog = null;    // 일정 입력 창 상태 { trip, type, record(수정할 때) }
   let courseDate = null;    // 코스 구역에 마지막으로 그린 날짜 (날짜가 바뀔 때만 맨 위로 스크롤)
+  let importPacks = null;   // 불러오기 창에 보여 준 파일 속 여행들
   let copyTarget = null;    // 복사 창에서 복사할 카드 기록
   let sortable = null;       // 지금 코스 구역에 붙은 끌어서 옮기기 도구
   let dayEntries = new Map(); // 지금 보이는 날의 순서를 바꿀 수 있는 카드 (이름표 → 카드)
@@ -356,7 +357,7 @@ const App = (() => {
       const action = actionBtn.dataset.action;
       const key = actionBtn.dataset.key;
       if (action === 'add') return openItemDialog();
-      if (action === 'export') return alert('내보내기는 1-4단계에서 만들어요.');
+      if (action === 'export') return openExport();
       if (action === 'copy') return openCopyDialog(key);
       if (action === 'edit') return editEntry(key);
       if (action === 'delete') return deleteEntry(key);
@@ -721,6 +722,7 @@ const App = (() => {
     $('group-past').hidden = past.length === 0;
     $('group-past').classList.add('past');
     $('list-empty').hidden = trips.length > 0;
+    await renderBackupBanner();
   }
 
   // 여행 카드 하나의 HTML
@@ -762,11 +764,20 @@ const App = (() => {
     const key = (await DB.getMeta('mapsApiKey')) || '';
     const f = $('settings-form').elements;
     f.mapsKey.value = key;
+    setKeyVisible(false); // 열 때는 항상 가린 상태로
     $('settings-origin').textContent = location.protocol === 'file:'
       ? '지금은 PC 파일로 열려 있어요. 지도는 인터넷 주소(GitHub Pages)로 열었을 때만 보여요.'
       : `구글 클라우드의 '웹사이트 제한'에 이 주소를 넣어 주세요: ${location.origin}/*`;
     $('settings-error').hidden = true;
+    showShareButtons($('settings-dialog'));
+    await updateLastBackupText();
     $('settings-dialog').showModal();
+  }
+
+  // 키 칸 가리기(●●●)·보기 (사용자 요청: 화면에 키가 그대로 보이지 않게)
+  function setKeyVisible(show) {
+    $('settings-form').elements.mapsKey.classList.toggle('masked', !show);
+    $('btn-key-show').textContent = show ? '가리기' : '보기';
   }
 
   // 설정 저장: 키가 바뀌면 지도 프로그램을 새 키로 다시 불러와야 해서 화면을 새로 연다
@@ -834,6 +845,118 @@ const App = (() => {
     const f = $('item-form').elements;
     ['placeId', 'lat', 'lng', 'placeLabel'].forEach((n) => { f[n].value = ''; });
     Cards.syncPlacePicked($('item-form'));
+  }
+
+  // ===== 내보내기·불러오기·백업 (1-4단계) =====
+
+  // 여행 목록 위 백업 알림: 백업한 적이 없거나 7일이 지났을 때만
+  async function renderBackupBanner() {
+    const text = await Backup.reminderText();
+    $('backup-banner-text').textContent = text;
+    $('backup-banner').hidden = !text;
+  }
+
+  // '공유로 보내기' 버튼은 휴대폰처럼 파일 공유가 되는 기기에서만 보인다
+  function showShareButtons(root) {
+    const ok = Backup.canShareFile();
+    root.querySelectorAll('[data-backup="share"], [data-export="share"]').forEach((b) => { b.hidden = !ok; });
+  }
+
+  // 모든 여행 백업 (알림·설정 창의 버튼)
+  async function backupAll(how) {
+    try {
+      const n = await Backup.exportTrips(null, '전체백업', how);
+      if (!n) return; // 공유를 취소함
+      await renderBackupBanner();
+      await updateLastBackupText();
+      alert(how === 'share'
+        ? `여행 ${n}개를 백업 파일로 보냈어요.`
+        : `여행 ${n}개를 백업 파일로 저장했어요.\n휴대폰은 '다운로드' 폴더에 있어요. 구글 드라이브 등 다른 곳에도 한 부 옮겨 두면 더 안전해요.`);
+    } catch (e) {
+      alert('백업하지 못했어요: ' + e.message);
+    }
+  }
+
+  // 설정 창의 '마지막 백업' 글자
+  async function updateLastBackupText() {
+    const last = await DB.getMeta('lastBackupAt');
+    $('settings-last-backup').textContent = last
+      ? `마지막 백업: ${Utils.formatDate(Utils.toDateStr(new Date(last)))}`
+      : '아직 백업한 적이 없어요.';
+  }
+
+  // 일정 맨 아래 '내보내기' → 내보내기 창
+  function openExport() {
+    showShareButtons($('export-dialog'));
+    $('export-dialog').showModal();
+  }
+
+  // 이 여행을 앱 저장 파일로 내보낸다
+  async function exportCurrentTrip(how) {
+    const trip = await DB.get('trips', currentTripId);
+    if (!trip) return;
+    try {
+      const n = await Backup.exportTrips([trip.id], trip.name, how);
+      if (!n) return;
+      $('export-dialog').close();
+      if (how === 'download') alert("저장했어요. 휴대폰은 '다운로드' 폴더에 있어요.");
+    } catch (e) {
+      alert('내보내지 못했어요: ' + e.message);
+    }
+  }
+
+  // '불러오기'로 고른 파일을 읽어 불러오기 창을 연다
+  async function onImportFile(event) {
+    const file = event.target.files[0];
+    event.target.value = ''; // 같은 파일을 다시 골라도 동작하게
+    if (!file) return;
+    let packs;
+    try {
+      packs = await Backup.readFile(file);
+    } catch (e) {
+      return alert(e.message);
+    }
+    const existing = new Map((await DB.getAll('trips')).map((t) => [t.id, t]));
+    importPacks = packs;
+    const esc = Utils.escapeHtml;
+    $('import-list').innerHTML = packs.map((p, i) => {
+      const old = existing.get(p.trip.id);
+      const options = old
+        ? [['copy', '사본으로 추가 (둘 다 남김)'], ['replace', '이 파일 내용으로 바꾸기'], ['skip', '건너뛰기']]
+        : [['new', '추가'], ['skip', '건너뛰기']];
+      return `
+        <li>
+          <b>${esc(p.trip.name)}</b>
+          <small>${esc(Utils.formatPeriod(p.trip.startDate, p.trip.endDate))} · 일정 ${p.items.length}개 · 숙소 ${p.stays.length}곳</small>
+          ${old ? `<small class="import-warn">이 기기에 이미 있는 여행이에요${old.updatedAt ? ` (이 기기 마지막 수정 ${esc(Utils.formatTab(Utils.toDateStr(new Date(old.updatedAt))))})` : ''}</small>` : ''}
+          <select data-import="${i}">${options.map(([v, label]) => `<option value="${v}">${label}</option>`).join('')}</select>
+        </li>`;
+    }).join('');
+    $('import-error').hidden = true;
+    $('import-dialog').showModal();
+  }
+
+  // 불러오기 창의 '불러오기': 고른 방법대로 여행을 넣는다
+  async function saveImport(event) {
+    event.preventDefault();
+    const choices = [...$('import-list').querySelectorAll('select[data-import]')]
+      .map((sel) => ({ pack: importPacks[Number(sel.dataset.import)], mode: sel.value }))
+      .filter((c) => c.mode !== 'skip');
+    const replacing = choices.filter((c) => c.mode === 'replace');
+    if (replacing.length && !confirm(
+      `${replacing.map((c) => `'${c.pack.trip.name}'`).join(', ')}의 이 기기 기록을 파일 내용으로 바꿔요.\n이 기기에서만 고친 내용은 사라져요. 계속할까요?`)) return;
+    let done = 0;
+    try {
+      for (const c of choices) { await Backup.importPack(c.pack, c.mode); done++; }
+    } catch (e) {
+      $('import-error').textContent = `불러오는 중 문제가 생겼어요 (${done}개는 불러옴): ${e.message}`;
+      $('import-error').hidden = false;
+      return;
+    }
+    $('import-dialog').close();
+    importPacks = null;
+    await renderTripList();
+    if (done) alert(`여행 ${done}개를 불러왔어요.`);
   }
 
   // ===== 가계부 (⋯ 메뉴) =====
@@ -1083,11 +1206,25 @@ const App = (() => {
     $('btn-back').addEventListener('click', showList);
     $('btn-settings').addEventListener('click', openSettings);
     $('settings-form').addEventListener('submit', saveSettings);
+    $('btn-key-show').addEventListener('click', () =>
+      setKeyVisible($('settings-form').elements.mapsKey.classList.contains('masked')));
     $('btn-settings-cancel').addEventListener('click', () => $('settings-dialog').close());
     $('btn-settings-clear').addEventListener('click', () => { $('settings-form').elements.mapsKey.value = ''; });
-    $('btn-import').addEventListener('click', () => {
-      alert('불러오기는 1-4단계(내보내기·불러오기)에서 만들어요.');
+    $('btn-import').addEventListener('click', () => $('import-file').click());
+    $('import-file').addEventListener('change', onImportFile);
+    $('import-form').addEventListener('submit', saveImport);
+    $('btn-import-cancel').addEventListener('click', () => $('import-dialog').close());
+    $('export-dialog').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-export]');
+      if (b) exportCurrentTrip(b.dataset.export);
     });
+    $('btn-export-close').addEventListener('click', () => $('export-dialog').close());
+    // '모든 여행 백업' 버튼: 목록 위 알림과 설정 창에 있다
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-backup]');
+      if (b) backupAll(b.dataset.backup);
+    });
+    showShareButtons($('backup-banner'));
 
     // 시작일을 고르면 종료일 달력이 그 날부터 열리게 한다
     const f = $('trip-form').elements;
