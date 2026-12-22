@@ -9,6 +9,7 @@ const App = (() => {
   const expandedKeys = new Set(); // 펼쳐 둔 카드들
   let itemDialog = null;    // 일정 입력 창 상태 { trip, type, record(수정할 때) }
   let courseDate = null;    // 코스 구역에 마지막으로 그린 날짜 (날짜가 바뀔 때만 맨 위로 스크롤)
+  let installPrompt = null; // 크롬이 준 '설치할 수 있어요' 신호 (설정 창의 설치 버튼에 씀)
   let importPacks = null;   // 불러오기 창에 보여 준 파일 속 여행들
   let copyTarget = null;    // 복사 창에서 복사할 카드 기록
   let sortable = null;       // 지금 코스 구역에 붙은 끌어서 옮기기 도구
@@ -770,8 +771,47 @@ const App = (() => {
       : `구글 클라우드의 '웹사이트 제한'에 이 주소를 넣어 주세요: ${location.origin}/*`;
     $('settings-error').hidden = true;
     showShareButtons($('settings-dialog'));
+    updateInstallUi();
     await updateLastBackupText();
     $('settings-dialog').showModal();
+  }
+
+  // ===== 홈 화면 설치 (PWA, 1-4단계 ②) =====
+
+  // 크롬이 '설치할 수 있어요'라고 알려 주면 그 신호를 받아 두었다가 설정 창의 버튼으로 쓴다
+  function setupInstall() {
+    // 인터넷 주소(https)로 열었을 때만: 앱 파일을 기기에 저장해 인터넷 없이도 열리게 (sw.js)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault(); // 크롬의 자동 안내 대신 설정 창 버튼으로
+      installPrompt = e;
+      updateInstallUi();
+    });
+    window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallUi(); });
+  }
+
+  // 설정 창의 '홈 화면에 설치' 버튼·안내
+  function updateInstallUi() {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    $('btn-install').hidden = !installPrompt || standalone;
+    $('install-hint').textContent = standalone
+      ? '지금 홈 화면에 설치된 앱으로 열려 있어요.'
+      : location.protocol === 'file:'
+        ? '설치는 인터넷 주소(GitHub Pages)로 열었을 때만 할 수 있어요.'
+        : installPrompt
+          ? '설치하면 홈 화면 아이콘으로 바로 열리고, 인터넷이 없어도 일정을 볼 수 있어요.'
+          : "버튼이 없으면 크롬 오른쪽 위 ⋮ → '홈 화면에 추가' 또는 '앱 설치'를 눌러 주세요. 이미 설치했다면 홈 화면의 '여행기록' 아이콘으로 열어 주세요.";
+  }
+
+  // '홈 화면에 설치' 버튼: 크롬의 설치 창을 띄운다
+  async function installApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    installPrompt = null; // 한 번만 쓸 수 있다
+    updateInstallUi();
   }
 
   // 키 칸 가리기(●●●)·보기 (사용자 요청: 화면에 키가 그대로 보이지 않게)
@@ -1206,6 +1246,8 @@ const App = (() => {
     $('trip-form').addEventListener('submit', saveTrip);
     $('btn-back').addEventListener('click', showList);
     $('btn-settings').addEventListener('click', openSettings);
+    $('btn-install').addEventListener('click', installApp);
+    setupInstall();
     $('settings-form').addEventListener('submit', saveSettings);
     $('btn-key-show').addEventListener('click', () =>
       setKeyVisible($('settings-form').elements.mapsKey.classList.contains('masked')));
