@@ -15,7 +15,7 @@ const PrintView = (() => {
       ...items.filter((it) => it.date === date),
       ...stays.filter((s) => Cards.stayCostDate(s, trip) === date),
     ]);
-    $('print-pages').innerHTML = coverHtml(trip, items, stays, days, costOf) + days.map((d, i) => dayHtml(d, i, costOf(d.date))).join('');
+    $('print-pages').innerHTML = coverHtml(trip, items, stays) + days.map((d, i) => dayHtml(d, i, costOf(d.date))).join('');
     // 지도 그림을 못 받으면(정적 지도 API가 꺼져 있는 등) 그림 자리에 안내
     $('print-pages').querySelectorAll('img.print-map').forEach((img) => {
       img.addEventListener('error', () => {
@@ -28,7 +28,7 @@ const PrintView = (() => {
   }
 
   // 첫 페이지
-  function coverHtml(trip, items, stays, days, costOf) {
+  function coverHtml(trip, items, stays) {
     const period = Utils.periodParts(trip.startDate, trip.endDate);
     const total = Cards.sumCostText([...items, ...stays]);
     const staysSorted = [...stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
@@ -43,7 +43,7 @@ const PrintView = (() => {
         <dl class="print-info">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 
         ${staysSorted.length ? `
-        <h2>숙소</h2>
+        <h2>🏠 숙소</h2>
         <table class="print-table">
           <thead><tr><th>숙소</th><th>기간</th><th>주소</th></tr></thead>
           <tbody>${staysSorted.map((s) => `
@@ -55,25 +55,37 @@ const PrintView = (() => {
           </tbody>
         </table>` : ''}
 
-        <h2>날짜별 요약</h2>
-        <table class="print-table">
-          <thead><tr><th>날짜</th><th>장소</th><th>비용</th></tr></thead>
-          <tbody>${days.map((d, i) => {
-            const places = d.entries.filter((e) => e.kind === 'item' && e.item.type === 'place' && e.item.date === d.date).map((e) => e.item.name);
-            const cost = costOf(d.date);
-            return `
-            <tr>
-              <td class="nowrap">${i + 1}일차<br>${esc(Utils.formatTab(d.date))}</td>
-              <td>${esc(places.join(' · ')) || '<span class="muted">-</span>'}</td>
-              <td class="nowrap">${esc(cost) || '<span class="muted">-</span>'}</td>
-            </tr>`;
-          }).join('')}
-          </tbody>
-        </table>
+        ${transportTable(items, 'plane', '✈️ 비행기')}
+        ${transportTable(items, 'train', '🚆 기차')}
 
         ${total ? `<p class="print-total"><span>총 여행 경비</span><b>${esc(total)}</b></p>
         <p class="print-note">통화별로 따로 더했어요(환율 환산 없음). 숙소 비용은 체크인 날에 들어가요.</p>` : ''}
       </section>`;
+  }
+
+  // 첫 장의 비행기·기차 표: 숙소 표처럼 항목 먼저, 날짜는 옆에 (사용자 요청)
+  function transportTable(items, mode, title) {
+    const list = items.filter((it) => it.type === 'transport' && it.mode === mode)
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
+    if (!list.length) return '';
+    const when = (it) => {
+      const end = it.endDate || it.date;
+      const start = `${Utils.formatTab(it.date)}${it.time ? ' ' + it.time : ''}`;
+      if (!it.endTime && end === it.date) return start;
+      return `${start} → ${end !== it.date ? Utils.formatTab(end) + ' ' : ''}${it.endTime || ''}`.trim();
+    };
+    const name = (it) => {
+      const route = [it.from, it.to].filter(Boolean).join('→');
+      return [it.number, route].filter(Boolean).join(' ') || title.split(' ')[1];
+    };
+    return `
+        <h2>${title}</h2>
+        <table class="print-table">
+          <thead><tr><th>${mode === 'plane' ? '편명 · 구간' : '구간'}</th><th>날짜</th></tr></thead>
+          <tbody>${list.map((it) => `
+            <tr><td>${esc(name(it))}</td><td class="nowrap">${esc(when(it))}</td></tr>`).join('')}
+          </tbody>
+        </table>`;
   }
 
   // 날짜 한 페이지
