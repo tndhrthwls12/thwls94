@@ -7,6 +7,7 @@ const Checklist = (() => {
   let tripId = null;
   let items = [];        // 지금 여행의 항목들
   let editingId = null;  // 이름을 고치는 중인 항목
+  let editMode = false;  // 편집 모드: 분류마다 '추가' 칸이 보인다. 끄면 목록과 체크만 (사용자 요청)
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => Utils.escapeHtml(s);
@@ -19,6 +20,7 @@ const Checklist = (() => {
     tripId = id;
     editingId = null;
     await load();
+    editMode = items.length === 0; // 처음(빈 목록)에는 바로 적을 수 있게 편집 모드로, 항목이 있으면 보기 모드로
     render();
     $('checklist-dialog').showModal();
   }
@@ -32,17 +34,26 @@ const Checklist = (() => {
     const done = items.filter((i) => i.checked).length;
     $('checklist-progress').textContent = items.length ? `${done} / ${items.length} 챙김` : '아직 항목이 없어요';
     $('checklist-bar').style.width = items.length ? `${Math.round((done / items.length) * 100)}%` : '0';
+    $('btn-checklist-edit').textContent = editMode ? '완료' : '편집';
+    $('btn-checklist-edit').classList.toggle('btn-primary', editMode);
+    $('btn-checklist-edit').classList.toggle('btn-ghost', !editMode);
+    if (!editMode && !items.length) {
+      $('checklist-body').innerHTML = '<p class="empty-day">오른쪽 위 <b>편집</b>을 눌러 준비물을 적어 보세요.</p>';
+      return;
+    }
     $('checklist-body').innerHTML = CATEGORIES.map((cat) => {
       const list = items.filter((i) => catOf(i) === cat).sort((a, b) => a.order - b.order);
+      if (!editMode && !list.length) return ''; // 보기 모드에서는 빈 분류를 숨긴다
       const left = list.filter((i) => !i.checked).length;
       return `
         <section class="check-cat">
           <h3>${esc(cat)} ${list.length ? `<small>${left ? `남은 것 ${left}` : '다 챙겼어요 ✓'}</small>` : ''}</h3>
           <ul>${list.map(itemHtml).join('')}</ul>
+          ${editMode ? `
           <form class="check-add" data-cat="${esc(cat)}">
             <input type="text" maxlength="40" placeholder="${esc(cat)}에 추가" aria-label="${esc(cat)}에 항목 추가">
             <button type="submit" class="btn btn-ghost btn-sm">추가</button>
-          </form>
+          </form>` : ''}
         </section>`;
     }).join('');
     if (editingId) {
@@ -172,6 +183,18 @@ const Checklist = (() => {
     // 이름 고치는 칸에서 Esc = 그만두기
     body.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && editingId) { e.preventDefault(); editingId = null; render(); }
+    });
+    // 편집 ↔ 완료: 입력하던 글자가 남아 있으면 버리지 않고 먼저 추가한다
+    $('btn-checklist-edit').addEventListener('click', async () => {
+      if (editMode) {
+        for (const f of $('checklist-body').querySelectorAll('.check-add')) {
+          const v = f.querySelector('input').value.trim();
+          if (v) await add(f.dataset.cat, v);
+        }
+      }
+      editMode = !editMode;
+      editingId = null;
+      render();
     });
     $('btn-checklist-import').addEventListener('click', openImport);
     $('btn-checklist-import-go').addEventListener('click', doImport);
