@@ -117,28 +117,83 @@ const App = (() => {
 
   // ===== 일자별 코스 =====
 
+  // 숙소 카드 종류별 기본 자리: 순서 번호(order)가 없는 숙소 카드는 출발 쪽은 맨 위, 도착 쪽은 맨 아래
+  const SLOT_TOP = { checkout: 0, depart: 1 };
+  const SLOT_BOTTOM = { checkin: 0, return: 1 };
+
+  // 정렬 기준 번호: 일정은 order, 숙소 카드는 order가 있으면 그것, 없으면 기본 자리
+  function entrySortKey(entry) {
+    if (entry.kind === 'item') return entry.item.order;
+    const sl = entry.slot;
+    if (typeof sl.order === 'number') return sl.order;
+    return sl.kind in SLOT_TOP ? -1e6 + SLOT_TOP[sl.kind] : 1e6 + SLOT_BOTTOM[sl.kind];
+  }
+
+  // 그날 순서를 정할 수 있는 카드들(일정 + 숙소 카드)을 순서대로. 전날 출발한 교통은 빠진다
+  function daySequence(date, items, stays, slots) {
+    const stayById = new Map(stays.map((s) => [s.id, s]));
+    const daySlots = slots
+      .filter((sl) => sl.date === date && stayById.has(sl.stayId))
+      .map((sl) => ({ kind: 'stay', stay: stayById.get(sl.stayId), slot: sl }));
+    const dayItems = items
+      .filter((i) => i.date === date)
+      .map((item) => ({ kind: 'item', item }));
+    const created = (e) => (e.kind === 'item' ? e.item.createdAt : e.slot.createdAt) || '';
+    return [...daySlots, ...dayItems]
+      .sort((a, b) => entrySortKey(a) - entrySortKey(b) || created(a).localeCompare(created(b)));
+  }
+
   // 고른 날짜에 보일 카드 목록을 순서대로 만든다
-  // 순서: [전날 출발해 오늘 도착하는 교통] → [체크아웃·숙소 출발] → 일반 일정(순서 번호대로) → [체크인] → [숙소 복귀]
-  // 숙소 카드는 날짜별로 저장된 기록(staySlots)에서 가져온다
-  // (1-2단계에서 드래그로 옮기면 숙소 카드도 순서 번호를 갖게 된다)
+  // 순서: [전날 출발해 오늘 도착하는 교통] → 그날 카드(순서 번호대로)
+  // 순서 번호가 없는 숙소 카드는 체크아웃·숙소 출발이 맨 위, 체크인·숙소 복귀가 맨 아래 (PRD 4-4의 처음 자리)
   function buildDayEntries(date, items, stays, slots) {
     // 날짜를 넘는 교통: 출발 다음 날부터 도착 날까지 맨 위에 한 번 더 보인다
     const arriving = items
       .filter((i) => i.type === 'transport' && i.date < date && Cards.shownArrival(i).date >= date)
       .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)
       .map((item) => ({ kind: 'item', item }));
-    const stayById = new Map(stays.map((s) => [s.id, s]));
-    const daySlots = slots
-      .filter((sl) => sl.date === date && stayById.has(sl.stayId))
-      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-    const slotsOf = (...kinds) => daySlots
-      .filter((sl) => kinds.includes(sl.kind))
-      .map((sl) => ({ kind: 'stay', stay: stayById.get(sl.stayId), slot: sl }));
-    const dayItems = items
-      .filter((i) => i.date === date)
-      .sort((a, b) => a.order - b.order)
-      .map((item) => ({ kind: 'item', item }));
-    return [...arriving, ...slotsOf('checkout', 'depart'), ...dayItems, ...slotsOf('checkin'), ...slotsOf('return')];
+    return [...arriving, ...daySequence(date, items, stays, slots)];
+  }
+
+  // 카드의 시간 ('HH:MM' 또는 ''). 교통은 출발 시간
+  function entryTime(entry) {
+    return (entry.kind === 'item' ? entry.item.time : entry.slot.time) || '';
+  }
+
+  // 카드 하나를 그날 알맞은 자리에 넣고, 그날 카드 전체의 순서 번호를 1, 2, 3…으로 다시 매긴 변경 목록을 돌려준다 (사용자 요청)
+  // 시간이 있으면: 시간이 적힌 카드 중 같거나 이른 마지막 카드 바로 뒤 (없으면 시간이 적힌 첫 카드 바로 앞)
+  // 시간이 없거나 그날 시간이 적힌 카드가 없으면: 일반 일정 맨 끝(체크인·숙소 복귀 기본 자리 위)
+  // target = { kind: 'item', item } 또는 { kind: 'stay', slot }  (저장할 새 값)
+  async function placementChanges(trip, target) {
+    const isItem = target.kind === 'item';
+    const record = isItem ? target.item : target.slot;
+    const [items, stays, slots] = await Promise.all([
+      DB.getAllBy('items', 'tripId', trip.id),
+      DB.getAllBy('stays', 'tripId', trip.id),
+      DB.getAllBy('staySlots', 'tripId', trip.id),
+    ]);
+    const others = (list) => list.filter((r) => r.id !== record.id);
+    const seq = daySequence(record.date, isItem ? others(items) : items, stays, isItem ? slots : others(slots));
+    const time = entryTime(target);
+    const timedIdx = seq.map((e, i) => (entryTime(e) ? i : -1)).filter((i) => i >= 0);
+    let at;
+    if (time && timedIdx.length) {
+      const before = timedIdx.filter((i) => entryTime(seq[i]) <= time);
+      at = before.length ? before[before.length - 1] + 1 : timedIdx[0];
+    } else {
+      const lastItem = seq.map((e) => e.kind).lastIndexOf('item');
+      const firstBottom = seq.findIndex((e) => e.kind === 'stay' && entrySortKey(e) >= 1e6);
+      at = lastItem >= 0 ? lastItem + 1 : firstBottom >= 0 ? firstBottom : seq.length;
+    }
+    seq.splice(at, 0, target);
+    const changes = [];
+    seq.forEach((e, i) => {
+      const order = i + 1;
+      if (e === target) changes.push({ store: isItem ? 'items' : 'staySlots', put: { ...record, order } });
+      else if (e.kind === 'item' && e.item.order !== order) changes.push({ store: 'items', put: { ...e.item, order } });
+      else if (e.kind === 'stay' && e.slot.order !== order) changes.push({ store: 'staySlots', put: { ...e.slot, order } });
+    });
+    return changes;
   }
 
   // ===== 날짜별 숙소 카드 기록(staySlots) =====
@@ -398,7 +453,10 @@ const App = (() => {
         }
         // 숙소 기간에 원래 있던 카드를 되살리는 경우는 자동 카드로, 그 밖은 직접 추가한 카드로
         const isAuto = Cards.autoSlotsFor(stay).some((w) => w.date === selectedDate && w.kind === data.kind);
-        await DB.put('staySlots', makeSlot(stay, selectedDate, data.kind, data.time, !isAuto, now));
+        const newSlot = makeSlot(stay, selectedDate, data.kind, data.time, !isAuto, now);
+        // 시간을 적었으면 시간 순서 자리에, 없으면 숙소 카드 기본 자리에
+        if (newSlot.time) await DB.commit(await placementChanges(trip, { kind: 'stay', slot: newSlot }));
+        else await DB.put('staySlots', newSlot);
         showDate = selectedDate;
       } else if (type === 'stay') {
         if (record) {
@@ -411,7 +469,14 @@ const App = (() => {
           }
           const slotRemoved = slot && changes.some((c) => c.remove === slot.id);
           if (slot && !slotRemoved && (slot.time || '') !== result.slotTime) {
-            changes.push({ store: 'staySlots', put: { ...slot, time: result.slotTime, updatedAt: now } });
+            const changed = { ...slot, time: result.slotTime, updatedAt: now };
+            // 이 카드에 새 시간을 적었으면 시간 순서 자리로 옮긴다
+            if (changed.time) {
+              // 숙소 기간 변경으로 지울 카드는 순서 번호 다시 매기기에서 빼서 되살아나지 않게 한다
+              const removing = new Set(changes.filter((c) => 'remove' in c).map((c) => c.remove));
+              const placed = await placementChanges(trip, { kind: 'stay', slot: changed });
+              changes.push(...placed.filter((c) => !removing.has(c.put.id)));
+            } else changes.push({ store: 'staySlots', put: changed });
           }
           await DB.commit(changes);
           showDate = slot && !slotRemoved ? selectedDate : stay.checkIn;
@@ -430,18 +495,14 @@ const App = (() => {
         // 지금 날짜가 숙소 기간 안이면 그대로 둔다
         if (selectedDate >= data.checkIn && selectedDate <= data.checkOut) showDate = selectedDate;
       } else {
-        // 새 카드이거나 날짜를 옮겼으면 그날의 맨 끝 순서로
-        let order = record ? record.order : 0;
-        if (!record || record.date !== data.date) {
-          const all = await DB.getAllBy('items', 'tripId', trip.id);
-          const sameDay = all.filter((i) => i.date === data.date && (!record || i.id !== record.id));
-          order = sameDay.reduce((max, i) => Math.max(max, i.order), 0) + 1;
-        }
         const base = type === 'place' ? { placeId: null, lat: null, lng: null } : {};
         const item = record
-          ? { ...record, ...data, order, updatedAt: now }
-          : { id: Utils.newId(), tripId: trip.id, type, ...base, ...data, order, createdAt: now, updatedAt: now };
-        await DB.put('items', item);
+          ? { ...record, ...data, updatedAt: now }
+          : { id: Utils.newId(), tripId: trip.id, type, ...base, ...data, order: 0, createdAt: now, updatedAt: now };
+        // 새 카드, 날짜를 옮긴 카드, 시간을 새로 적거나 바꾼 카드는 자리를 다시 정한다 (시간 순서 / 시간 없으면 맨 끝)
+        const moved = !record || record.date !== item.date || (item.time && item.time !== (record.time || ''));
+        if (moved) await DB.commit(await placementChanges(trip, { kind: 'item', item }));
+        else await DB.put('items', item);
         showDate = item.date;
       }
     } catch (e) {
