@@ -9,6 +9,9 @@ const App = (() => {
   const expandedKeys = new Set(); // 펼쳐 둔 카드들
   let itemDialog = null;    // 일정 입력 창 상태 { trip, type, record(수정할 때) }
   let courseDate = null;    // 코스 구역에 마지막으로 그린 날짜 (날짜가 바뀔 때만 맨 위로 스크롤)
+  let copyTarget = null;    // 복사 창에서 복사할 카드 기록
+  let sortable = null;       // 지금 코스 구역에 붙은 끌어서 옮기기 도구
+  let dayEntries = new Map(); // 지금 보이는 날의 순서를 바꿀 수 있는 카드 (이름표 → 카드)
   let courseToken = 0;      // 빨리 여러 번 그릴 때 마지막 것만 화면에 반영하기 위한 번호
 
   // ===== 화면 이동 =====
@@ -261,21 +264,71 @@ const App = (() => {
     const entries = buildDayEntries(selectedDate, items, stays, slots);
     const dayNo = Utils.daysBetween(trip.startDate, selectedDate) + 1;
     const isToday = selectedDate === Utils.todayStr();
+    // 전날 출발한 교통(맨 위 고정)과 순서를 바꿀 수 있는 그날 카드를 따로 담는다
+    const fixed = entries.filter((e) => e.kind === 'item' && e.item.date !== selectedDate);
+    const movable = entries.filter((e) => !fixed.includes(e));
+    dayEntries = new Map(movable.map((e) => [entryKey(e), e]));
+    const cardsHtml = (list) => list.map((e) => Cards.cardHtml(e, expandedKeys.has(entryKey(e)), selectedDate)).join('');
+    // 이 날 쓴 비용만: 이 날 출발한 교통 등 일정 + 이 날 체크인한 숙소 (여행 전체 합계는 ⋯ → 가계부)
+    const dayTotal = Cards.sumCostText([
+      ...items.filter((i) => i.date === selectedDate),
+      ...stays.filter((st) => Cards.stayCostDate(st, trip) === selectedDate),
+    ]);
     const course = $('course');
     course.innerHTML = `
       <h2 class="course-date">
         ${dayNo}일차 · ${Utils.formatDate(selectedDate)}
         ${isToday ? '<span class="today-badge">오늘</span>' : ''}
       </h2>
-      ${entries.length
-        ? `<div class="card-list">${entries.map((e) => Cards.cardHtml(e, expandedKeys.has(entryKey(e)), selectedDate)).join('')}</div>`
-        : '<p class="empty-day">아직 이 날의 일정이 없어요.</p>'}
+      ${fixed.length ? `<div class="card-list">${cardsHtml(fixed)}</div>` : ''}
+      ${movable.length ? `<div id="day-cards" class="card-list">${cardsHtml(movable)}</div>` : ''}
+      ${entries.length ? '' : '<p class="empty-day">아직 이 날의 일정이 없어요.</p>'}
+      ${dayTotal ? `<p class="cost-total">💰 이 날 비용 <b>${Utils.escapeHtml(dayTotal)}</b></p>` : ''}
       <div class="course-actions">
         <button type="button" class="btn btn-primary btn-wide" data-action="add">+ 일정 추가</button>
         <button type="button" class="btn btn-ghost btn-wide" data-action="export">내보내기</button>
       </div>`;
     if (courseDate !== selectedDate) course.scrollTop = 0; // 같은 날짜를 다시 그릴 때는 보던 위치 유지
     courseDate = selectedDate;
+    setupDrag(trip);
+  }
+
+  // 카드 오른쪽 손잡이(≡)를 잡고 끌어서 순서 바꾸기 (SortableJS 사용, 손잡이로만 잡혀서 화면 밀기와 헷갈리지 않음)
+  function setupDrag(trip) {
+    if (sortable) { sortable.destroy(); sortable = null; }
+    const list = $('day-cards');
+    if (!list || typeof Sortable === 'undefined') return;
+    sortable = Sortable.create(list, {
+      handle: '.drag-handle',
+      animation: 150,
+      forceFallback: true,   // 휴대폰·PC 모두 같은 방식으로 끌기
+      fallbackOnBody: true,
+      ghostClass: 'card-ghost',
+      chosenClass: 'card-chosen',
+      dragClass: 'card-dragging',
+      scroll: $('course'),   // 끌다가 위·아래 끝에 가면 코스 구역이 저절로 밀린다
+      bubbleScroll: true,
+      onEnd: (evt) => { if (evt.oldIndex !== evt.newIndex) saveDragOrder(trip, list); },
+    });
+  }
+
+  // 끌어서 바꾼 순서대로 그날 카드(일정 + 숙소 카드)의 순서 번호를 1, 2, 3…으로 저장한다
+  async function saveDragOrder(trip, list) {
+    const now = new Date().toISOString();
+    const changes = [];
+    [...list.children].forEach((el, i) => {
+      const e = dayEntries.get(el.dataset.key);
+      if (!e) return;
+      const order = i + 1;
+      if (e.kind === 'item' && e.item.order !== order) changes.push({ store: 'items', put: { ...e.item, order, updatedAt: now } });
+      if (e.kind === 'stay' && e.slot.order !== order) changes.push({ store: 'staySlots', put: { ...e.slot, order, updatedAt: now } });
+    });
+    try {
+      if (changes.length) await DB.commit(changes);
+    } catch (err) {
+      alert('순서를 저장하지 못했어요: ' + err.message);
+    }
+    await renderCourse(trip); // 저장된 값으로 다시 그린다 (실패하면 원래 순서로 돌아감)
   }
 
   // 카드를 구분하는 이름표 (cards.js의 data-key와 같은 규칙)
@@ -291,6 +344,7 @@ const App = (() => {
       const key = actionBtn.dataset.key;
       if (action === 'add') return openItemDialog();
       if (action === 'export') return alert('내보내기는 1-4단계에서 만들어요.');
+      if (action === 'copy') return openCopyDialog(key);
       if (action === 'edit') return editEntry(key);
       if (action === 'delete') return deleteEntry(key);
       if (action === 'visit') return toggleVisited(key);
@@ -417,6 +471,7 @@ const App = (() => {
     itemDialog.type = type;
     const dates = Utils.dateRange(trip.startDate, trip.endDate);
     const values = record ? { ...record, _slot: slot } : Cards.defaults(type, selectedDate, dates);
+    values._currency = trip.currency || 'KRW'; // 비용 칸에 미리 골라 둘 통화 = 여행의 대표 통화
     $('item-dialog-title').textContent = `${Cards.TYPES[type].label} ${record ? '수정' : '추가'}`;
     $('item-type-picker').hidden = true;
     $('item-fields').innerHTML = Cards.formHtml(type, values, dates);
@@ -558,6 +613,51 @@ const App = (() => {
     await refreshCourse();
   }
 
+  // ===== 카드 복사 =====
+
+  // 복사 창을 연다: 복사할 날짜를 고른다 (기본 = 지금 보고 있는 날짜)
+  async function openCopyDialog(key) {
+    const { record } = await findEntry(key);
+    const trip = await DB.get('trips', currentTripId);
+    if (!record || !trip) return;
+    copyTarget = record;
+    const dates = Utils.dateRange(trip.startDate, trip.endDate);
+    $('copy-date').innerHTML = dates.map((d, i) =>
+      `<option value="${d}"${d === selectedDate ? ' selected' : ''}>${i + 1}일차 · ${Utils.formatTab(d)}${d === record.date ? ' (원래 날짜)' : ''}</option>`).join('');
+    $('copy-dialog').showModal();
+  }
+
+  // 고른 날짜에 카드 복사본을 만든다. 장소 방문 체크는 해제, 교통의 도착 날짜는 같은 간격만큼 옮긴다
+  async function saveCopy(event) {
+    event.preventDefault();
+    const record = copyTarget;
+    const trip = await DB.get('trips', currentTripId);
+    if (!record || !trip) return $('copy-dialog').close();
+    const date = $('copy-date').value;
+    const now = new Date().toISOString();
+    const copy = { ...record, id: Utils.newId(), date, order: 0, createdAt: now, updatedAt: now };
+    if (copy.type === 'place') copy.visited = false;
+    if (copy.type === 'transport' && record.endDate) {
+      const end = Utils.parseDate(date);
+      end.setDate(end.getDate() + Utils.daysBetween(record.date, record.endDate));
+      copy.endDate = Utils.toDateStr(end);
+    }
+    try {
+      // 자리 정하기는 새 카드와 같다: 시간이 있으면 시간 순서, 없으면 그날 일반 일정 맨 끝
+      await DB.commit(await placementChanges(trip, { kind: 'item', item: copy }));
+    } catch (e) {
+      return alert('복사하지 못했어요: ' + e.message);
+    }
+    $('copy-dialog').close();
+    copyTarget = null;
+    if (date !== selectedDate) {
+      selectedDate = date;
+      await renderDateTabs(trip);
+    } else {
+      await renderCourse(trip);
+    }
+  }
+
   // 숙소 수정 창의 '숙소 전체 삭제': 숙소 정보와 모든 날짜의 숙소 카드를 지운다
   async function deleteWholeStay() {
     const stay = itemDialog && itemDialog.record;
@@ -641,6 +741,48 @@ const App = (() => {
     $('btn-menu').setAttribute('aria-expanded', 'false');
   }
 
+  // ===== 가계부 (⋯ 메뉴) =====
+
+  // 일자별로 비용이 있는 항목을 정리하고, 날짜별 소계와 여행 총경비를 보여 준다
+  // 교통 등 일정은 그 카드의 날짜(교통은 출발 날짜), 숙소는 체크인 날에 센다. 통화별로 따로 더하고 환율 환산은 없다
+  async function openLedger() {
+    closeMenu();
+    const trip = await DB.get('trips', currentTripId);
+    if (!trip) return;
+    const [items, stays, slots] = await Promise.all([
+      DB.getAllBy('items', 'tripId', trip.id),
+      DB.getAllBy('stays', 'tripId', trip.id),
+      DB.getAllBy('staySlots', 'tripId', trip.id),
+    ]);
+    const esc = Utils.escapeHtml;
+    const hasCost = (r) => r.cost && r.cost.amount != null;
+    const all = [];
+    const days = Utils.dateRange(trip.startDate, trip.endDate).map((date, i) => {
+      // 그날 화면에 보이는 순서대로 일정을 놓고, 그날 체크인한 숙소는 맨 앞에
+      const dayItems = daySequence(date, items, stays, slots).filter((e) => e.kind === 'item').map((e) => e.item);
+      const rows = [
+        ...stays.filter((st) => Cards.stayCostDate(st, trip) === date && hasCost(st)).map((st) => ({ r: st, stay: true })),
+        ...dayItems.filter(hasCost).map((it) => ({ r: it, stay: false })),
+      ];
+      if (!rows.length) return '';
+      all.push(...rows.map((x) => x.r));
+      return `
+        <section class="ledger-day">
+          <h3>${i + 1}일차 · ${Utils.formatTab(date)}</h3>
+          <ul>${rows.map((x) => `
+            <li><span>${esc(Cards.ledgerLabel(x.r, x.stay))}</span><b>${esc(Cards.formatCost(x.r.cost))}</b></li>`).join('')}
+          </ul>
+          <p class="ledger-sub">소계 <b>${esc(Cards.sumCostText(rows.map((x) => x.r)))}</b></p>
+        </section>`;
+    }).join('');
+    const total = Cards.sumCostText(all);
+    $('ledger-body').innerHTML = total
+      ? `${days}<p class="ledger-total">총 여행 경비 <b>${esc(total).replace(/ · /g, '<br>')}</b></p>
+         <p class="field-hint">통화별로 따로 더해요(환율 환산 없음). 숙소 비용은 체크인 날에 들어가요.</p>`
+      : '<p class="empty-day">아직 비용을 적은 일정이 없어요.<br>교통·숙소 입력 창의 비용 칸에 적으면 여기 모여요.</p>';
+    $('ledger-dialog').showModal();
+  }
+
   // ===== 여행 만들기·수정 =====
 
   // 입력 창을 연다. trip을 주면 그 여행을 고치는 창, 없으면 새 여행 창
@@ -658,6 +800,7 @@ const App = (() => {
       f.destination.value = trip.destination || '';
       f.companions.value = trip.companions || '';
     }
+    f.currency.value = (trip && trip.currency) || 'KRW'; // 예전 여행(대표 통화 없음)은 원
     f.endDate.min = f.startDate.value;
     $('trip-dialog').showModal();
     f.name.focus();
@@ -689,6 +832,7 @@ const App = (() => {
       endDate: f.endDate.value,
       destination: f.destination.value.trim(),
       companions: f.companions.value.trim(),
+      currency: f.currency.value, // 대표 통화: 일정 비용 칸에 미리 골라 둔다
     };
 
     const error = validateTrip(data);
@@ -780,6 +924,8 @@ const App = (() => {
   function init() {
     $('btn-new-trip').addEventListener('click', () => openTripDialog());
     $('btn-menu').addEventListener('click', toggleMenu);
+    $('btn-ledger').addEventListener('click', openLedger);
+    $('btn-ledger-close').addEventListener('click', () => $('ledger-dialog').close());
     $('btn-edit-trip').addEventListener('click', editCurrentTrip);
     $('btn-delete-trip').addEventListener('click', deleteCurrentTrip);
     $('date-tabs').addEventListener('click', (e) => {
@@ -812,6 +958,8 @@ const App = (() => {
       if (e.target.classList.contains('time-input')) Cards.filterTimeTyping(e.target);
     });
     $('item-form').addEventListener('submit', saveItem);
+    $('copy-form').addEventListener('submit', saveCopy);
+    $('btn-copy-cancel').addEventListener('click', () => $('copy-dialog').close());
     $('btn-item-back').addEventListener('click', showTypePicker);
     $('btn-item-cancel').addEventListener('click', () => $('item-dialog').close());
 

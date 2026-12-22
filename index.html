@@ -48,6 +48,7 @@
         <div class="detail-menu">
           <button type="button" id="btn-menu" class="btn-icon" aria-label="메뉴" aria-expanded="false">⋯</button>
           <div id="menu-panel" class="menu-panel" hidden>
+            <button type="button" id="btn-ledger">💰 가계부</button>
             <button type="button" id="btn-edit-trip">여행 정보 수정</button>
             <button type="button" id="btn-delete-trip" class="danger">여행 삭제</button>
           </div>
@@ -97,6 +98,17 @@
       </label>
 
       <label class="field">
+        <span>대표 통화</span>
+        <select name="currency">
+          <option value="KRW">원 (KRW)</option>
+          <option value="JPY">엔 (JPY)</option>
+          <option value="USD">달러 (USD)</option>
+          <option value="EUR">유로 (EUR)</option>
+        </select>
+        <small class="field-hint">일정의 비용 칸에 이 통화가 미리 골라져 있어요. 카드마다 바꿀 수도 있어요.</small>
+      </label>
+
+      <label class="field">
         <span>동반인</span>
         <input type="text" name="companions" maxlength="60" placeholder="예: 엄마, 동생 (없으면 비워 두세요)">
       </label>
@@ -137,7 +149,35 @@
     </form>
   </dialog>
 
-  <!-- 스크립트 순서가 중요: 도구 → 저장소 → 지도 → 카드 → 앱 -->
+  <!-- ===== 가계부 창 (⋯ 메뉴): 일자별 비용 항목과 총 여행 경비 ===== -->
+  <dialog id="ledger-dialog" class="dialog">
+    <form method="dialog">
+      <h2>💰 가계부</h2>
+      <div id="ledger-body"></div>
+      <div class="dialog-actions">
+        <button type="button" id="btn-ledger-close" class="btn btn-primary">닫기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== 카드 복사 창 ===== -->
+  <dialog id="copy-dialog" class="dialog">
+    <form id="copy-form" method="dialog" novalidate>
+      <h2>카드 복사</h2>
+      <label class="field">
+        <span>복사할 날짜</span>
+        <select id="copy-date"></select>
+      </label>
+      <p class="field-hint">장소는 방문 체크가 해제된 채로 복사돼요. 시간이 있으면 그 날 시간 순서 자리에 들어가요.</p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-copy-cancel" class="btn btn-ghost">취소</button>
+        <button type="submit" class="btn btn-primary">복사</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 스크립트 순서가 중요: 부품(SortableJS, 끌어서 옮기기) → 도구 → 저장소 → 지도 → 카드 → 앱 -->
+  <script src="js/Sortable.min.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/db.js"></script>
   <script src="js/map.js"></script>

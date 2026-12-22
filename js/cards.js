@@ -71,11 +71,11 @@ const Cards = (() => {
   function dateSelect(name, value, dates) {
     return select(name, dates.map((d, i) => [d, `${i + 1}일차 · ${Utils.formatTab(d)}`]), value);
   }
-  // 비용: 금액 + 통화
-  function costFields(cost, opts = {}) {
+  // 비용: 금액 + 통화. 비용을 아직 안 적었으면 여행의 대표 통화(defCurrency)가 미리 골라져 있다 (사용자 요청)
+  function costFields(cost, opts = {}, defCurrency = 'KRW') {
     return field('비용', `<div class="inline-row">
       ${input('costAmount', cost ? cost.amount : '', 'type="number" min="0" step="any" inputmode="decimal" placeholder="금액"')}
-      ${select('costCurrency', CURRENCIES, cost ? cost.currency : 'KRW')}
+      ${select('costCurrency', CURRENCIES, cost ? cost.currency : defCurrency)}
     </div>`, opts);
   }
   // 예약 확인 위치: 종류 + 짧은 메모
@@ -162,7 +162,7 @@ const Cards = (() => {
         field('한국과의 시차', select('timeDiff', TIME_DIFFS, d.timeDiff) +
           '<small class="field-hint">시간은 표에 적힌 대로 입력하세요. 카드 왼쪽 도착 시간에만 시차가 반영돼요.</small>',
           { cls: 'only-plane' }) +
-        costFields(d.cost, { hideFor: HIDE_BY_MODE.cost }) +
+        costFields(d.cost, { hideFor: HIDE_BY_MODE.cost }, d._currency) +
         bookingFields(d.booking, { hideFor: HIDE_BY_MODE.booking }) +
         field('메모', textarea('memo', d.memo, '좌석, 수하물, 탑승구 등'))
       );
@@ -180,7 +180,7 @@ const Cards = (() => {
         locationFields(d, true) +
         row(field('체크인', dateSelect('checkIn', d.checkIn, dates), { req: true }),
           field('체크아웃', dateSelect('checkOut', d.checkOut, dates), { req: true })) +
-        costFields(d.cost) +
+        costFields(d.cost, {}, d._currency) +
         bookingFields(stayBooking(d)) +
         field('메모', textarea('memo', d.memo, '체크인 시간, 조식, 주차 등'))
       );
@@ -192,6 +192,7 @@ const Cards = (() => {
         locationFields(d, false) +
         field('예약 상태', select('reservation', RESERVATIONS, d.reservation)) +
         bookingFields(d.booking, { cls: 'only-booked' }) +
+        costFields(d.cost, {}, d._currency) + // 입장료·식비 등 (가계부에 모임, 사용자 요청)
         field('메모', textarea('memo', d.memo, '영업시간, 추천 메뉴 등')) +
         `<label class="field-check"><input type="checkbox" name="visited"${d.visited ? ' checked' : ''}> 방문했어요</label>`
       );
@@ -199,7 +200,8 @@ const Cards = (() => {
     // memo
     return (
       row(field('날짜', dateSelect('date', d.date, dates)), field('시간', timeInput('time', d.time))) +
-      field('내용', textarea('memo', d.memo, '자유롭게 적어 주세요', 6), { req: true })
+      field('내용', textarea('memo', d.memo, '자유롭게 적어 주세요', 6), { req: true }) +
+      costFields(d.cost, {}, d._currency) // 장보기·교통카드 충전 등 (가계부에 모임, 사용자 요청)
     );
   }
 
@@ -288,11 +290,11 @@ const Cards = (() => {
         // address는 읽지 않는다: 입력 칸이 없어졌고, 예전에 적은 주소는 저장값에 그대로 남겨 지도 검색에만 쓴다
         date: v('date'), time, name: v('name'), mapUrl,
         reservation, booking: reservation === 'done' ? booking : null,
-        memo: v('memo'), visited: el.visited.checked,
+        cost, memo: v('memo'), visited: el.visited.checked,
       } };
     }
     if (!v('memo')) return { error: '메모 내용을 적어 주세요.' };
-    return { data: { date: v('date'), time, memo: v('memo') } };
+    return { data: { date: v('date'), time, memo: v('memo'), cost } };
   }
 
   // ===== 기존 숙소를 이 날짜에 추가 =====
@@ -431,7 +433,7 @@ const Cards = (() => {
   // 카드 하나의 HTML. day = 지금 보고 있는 날짜
   // entry = { kind: 'item', item } 또는 { kind: 'stay', stay, slot: 날짜별 숙소 카드 기록(staySlots) }
   function cardHtml(entry, expanded, day) {
-    let key, band, time = '', title = '', memo = '', detail = '', actions = '';
+    let key, band, time = '', title = '', memo = '', detail = '', actions = '', flowHtml = '';
 
     if (entry.kind === 'stay') {
       const s = entry.stay;
@@ -458,14 +460,18 @@ const Cards = (() => {
         band = 'transport';
         const icon = MODES.find((m) => m[0] === it.mode)?.[2] || '🚩';
         const route = it.from && it.to ? `${it.from}→${it.to}` : it.from || it.to || '';
-        // 편명은 음영 상자로 따로 표시해 도착지와 헷갈리지 않게 (사용자 요청)
+        const cost = formatCost(it.cost);
+        // 접은 화면 (사용자 요청): 맨 윗줄 = 아이콘·편명·출발지→도착지 (길면 …로 줄임)
+        // 그 뒤 시차(있을 때만)·(소요시간)·메모는 이어 쓰고, 자리가 모자라면 항목째 다음 줄로. 비용은 펼친 화면에만
         const numberChip = it.number ? `<span class="code-chip">${esc(it.number)}</span>` : '';
         const routeText = route || (it.number ? '' : labelOf(MODES, it.mode));
-        const cost = formatCost(it.cost);
-        title = `${icon} ${numberChip}${esc(routeText)}${cost ? ' · ' + esc(cost) : ''}` +
-          (it.timeDiff != null
-            ? badge(it.timeDiff === 0 ? '시차 없음' : '시차 ' + formatTimeDiff(it.timeDiff), 'badge-diff')
-            : '');
+        const parts = [`<span class="flow-item flow-head">${icon} ${numberChip}${esc(routeText)}</span>`];
+        if (it.timeDiff) parts.push(`<span class="flow-item">${badge('시차 ' + formatTimeDiff(it.timeDiff), 'badge-diff')}</span>`);
+        const duration = durationText(it);
+        if (duration) parts.push(`<span class="flow-item flow-sub flow-duration">(${duration})</span>`);
+        if (it.memo) parts.push(`<span class="flow-item flow-sub flow-memo">${esc(it.memo)}</span>`);
+        flowHtml = `<span class="card-flow">${parts.join('')}</span>`;
+        memo = '';
         detail = rows([
           ['종류', labelOf(MODES, it.mode)],
           ['시간', transportTimeText(it)],
@@ -485,34 +491,74 @@ const Cards = (() => {
         detail = rows([
           ['예약', labelOf(RESERVATIONS, it.reservation)],
           ['예약 확인', formatBooking(it.booking)],
+          ['비용', formatCost(it.cost)],
         ]);
         actions = mapBtn(it) + btn('visit', it.visited ? '방문 취소' : '✓ 방문 체크', key);
       } else {
         band = 'memo';
         title = '';
+        detail = rows([['비용', formatCost(it.cost)]]);
       }
-      actions += btn('edit', '수정', key) + btn('delete', '삭제', key, 'danger-text');
+      actions += btn('copy', '복사', key) + btn('edit', '수정', key) + btn('delete', '삭제', key, 'danger-text');
     }
+    // 전날 출발해 이 날 도착하는 교통은 맨 위에 고정 (순서는 출발한 날에서 바꾼다)
+    const fixed = entry.kind === 'item' && day && entry.item.date !== day;
 
     const isMemoCard = entry.kind === 'item' && entry.item.type === 'memo';
     // 메모 줄: 교통은 '(총 이동시간)' 다음에 바로 메모
-    const duration = entry.kind === 'item' ? durationText(entry.item) : '';
+    const duration = entry.kind === 'item' && !flowHtml ? durationText(entry.item) : ''; // 교통은 flowHtml 안에
     const memoHtml = [duration ? `<span class="duration">(${duration})</span>` : '', memo ? esc(memo) : '']
       .filter(Boolean).join(' ');
     return `
-      <article class="card band-${band}${expanded ? ' expanded' : ''}" data-key="${esc(key)}">
-        <button type="button" class="card-summary" aria-expanded="${expanded}">
-          <span class="card-time">${time}</span>
-          <span class="card-main">
-            ${title ? `<span class="card-title">${title}</span>` : ''}
-            ${memoHtml ? `<span class="card-memo${isMemoCard ? ' main' : ''}">${memoHtml}</span>` : ''}
-          </span>
-        </button>
+      <article class="card band-${band}${expanded ? ' expanded' : ''}${fixed ? ' card-fixed' : ''}" data-key="${esc(key)}">
+        <div class="card-row">
+          <button type="button" class="card-summary" aria-expanded="${expanded}">
+            <span class="card-time">${time}</span>
+            <span class="card-main">
+              ${flowHtml}
+              ${title ? `<span class="card-title">${title}</span>` : ''}
+              ${memoHtml ? `<span class="card-memo${isMemoCard ? ' main' : ''}">${memoHtml}</span>` : ''}
+            </span>
+          </button>
+          ${fixed ? '' : '<span class="drag-handle" title="끌어서 순서 바꾸기" aria-label="끌어서 순서 바꾸기">≡</span>'}
+        </div>
         <div class="card-detail">
           ${detail}
           <div class="card-actions">${actions}</div>
         </div>
       </article>`;
+  }
+
+  // 비용 기록들을 통화별로 더한 글자 (환율 환산 없음). 예: '350,000원 · 42,000엔'. 비용이 하나도 없으면 ''
+  function sumCostText(records) {
+    const sums = {};
+    records.forEach((r) => {
+      if (!r.cost || r.cost.amount == null) return;
+      sums[r.cost.currency] = (sums[r.cost.currency] || 0) + r.cost.amount;
+    });
+    return CURRENCIES
+      .filter(([code]) => sums[code] != null)
+      .map(([code]) => formatCost({ amount: Math.round(sums[code] * 100) / 100, currency: code }))
+      .join(' · ');
+  }
+
+  // 숙소 비용을 셀 날짜: 체크인 날 (여행 기간 밖이면 가장 가까운 여행 날짜)
+  function stayCostDate(stay, trip) {
+    if (stay.checkIn < trip.startDate) return trip.startDate;
+    if (stay.checkIn > trip.endDate) return trip.endDate;
+    return stay.checkIn;
+  }
+
+  // 가계부 한 줄의 이름 (교통: 아이콘·편명·구간, 숙소: 이름·N박)
+  function ledgerLabel(record, isStay) {
+    if (isStay) return `🏠 ${record.name} (${Utils.daysBetween(record.checkIn, record.checkOut)}박)`;
+    if (record.type === 'transport') {
+      const icon = MODES.find((m) => m[0] === record.mode)?.[2] || '🚩';
+      const route = record.from && record.to ? `${record.from}→${record.to}` : record.from || record.to || '';
+      return `${icon} ${[record.number, route].filter(Boolean).join(' ') || labelOf(MODES, record.mode)}`;
+    }
+    if (record.type === 'place') return `📍 ${record.name}`;
+    return `📝 ${(record.memo || '').split('\n')[0]}`;
   }
 
   // 시간 칸에 적는 동안: 숫자와 ':'만 남긴다
@@ -522,7 +568,7 @@ const Cards = (() => {
   }
 
   return {
-    TYPES, STAY_SLOTS, defaults, formHtml, initForm, syncForm, readForm, cardHtml, filterTimeTyping, normalizeTime,
-    shownArrival, autoSlotsFor, existingStayFormHtml, readExistingStayForm,
+    TYPES, STAY_SLOTS, CURRENCIES, defaults, formHtml, initForm, syncForm, readForm, cardHtml, filterTimeTyping, normalizeTime,
+    shownArrival, autoSlotsFor, existingStayFormHtml, readExistingStayForm, sumCostText, stayCostDate, ledgerLabel, formatCost,
   };
 })();

@@ -343,6 +343,7 @@ h1, h2, p { margin: 0; }
 
 /* ===== 일정 카드 ===== */
 .card-list { display: flex; flex-direction: column; gap: 8px; }
+.card-list + .card-list { margin-top: 8px; } /* 맨 위 고정 카드(전날 출발한 교통)와 그날 카드 사이 */
 
 .card {
   --band: var(--band-place);
@@ -357,11 +358,74 @@ h1, h2, p { margin: 0; }
 .card.band-visited { --band: var(--band-visited); }
 .card.band-memo { --band: var(--band-place); }
 
+.card-row { display: flex; align-items: stretch; }
+.card-fixed .card-summary { padding-right: 12px; } /* 손잡이 없는 고정 카드 */
+
+/* 끌어서 순서 바꾸기 손잡이(≡): 여기를 잡을 때만 카드가 움직인다 */
+.drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  flex-shrink: 0;
+  font-size: 20px;
+  color: #b5b9bf;
+  cursor: grab;
+  touch-action: none;   /* 손잡이를 누른 채 움직이면 화면이 밀리지 않고 카드가 끌린다 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.drag-handle:active { cursor: grabbing; }
+.card-ghost { opacity: 0.35; }                       /* 카드가 들어갈 자리 */
+.card-dragging { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); opacity: 0.95; } /* 손가락을 따라오는 카드 */
+
+.cost-total {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 14px;
+  color: var(--text-sub);
+}
+.cost-total b { color: var(--text); margin-left: 4px; }
+
+/* 가계부 창 */
+.ledger-day { margin-bottom: 16px; }
+.ledger-day h3 { font-size: 15px; margin: 0 0 6px; }
+.ledger-day ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.ledger-day li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.ledger-day li span { min-width: 0; overflow-wrap: anywhere; }
+.ledger-day li b { flex-shrink: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ledger-sub { margin: 6px 0 0; text-align: right; font-size: 13px; color: var(--text-sub); }
+.ledger-sub b { color: var(--text); margin-left: 4px; }
+.ledger-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 8px 0 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 15px;
+  font-weight: 600;
+}
+.ledger-total b { text-align: right; font-size: 16px; font-variant-numeric: tabular-nums; }
+
 .card-summary {
   display: flex;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  padding: 12px 12px 12px 10px;
+  padding: 12px 0 12px 10px; /* 오른쪽은 손잡이 칸이 여백 역할 */
   border: none;
   background: none;
   text-align: left;
@@ -410,6 +474,32 @@ h1, h2, p { margin: 0; }
 }
 .card-memo.main { margin-top: 0; font-size: 15px; color: var(--text); }
 .card.expanded .card-memo { display: block; }
+
+/* 교통 카드 접은 화면 (사용자 요청)
+   맨 윗줄 = 아이콘·편명·출발지→도착지(길면 …). 그 뒤 시차·(소요시간)·메모는 자리가 있으면 같은 줄에,
+   모자라면 글자 중간이 아니라 항목째 다음 줄로. 한 줄보다 긴 메모는 끝을 … */
+.card-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.flow-item { flex: none; white-space: nowrap; }
+.flow-head,
+.flow-memo {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-head { font-weight: 600; }
+.flow-item .badge { margin-left: 0; }
+.flow-sub { font-size: 14px; color: var(--text-sub); }
+.flow-duration { font-weight: 600; color: #555; }
+.card.expanded .flow-memo { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; } /* 펼치면 메모 전부 */
 
 .card-detail { display: none; padding: 0 12px 12px 70px; } /* 왼쪽 = 카드 여백 10 + 시간 칸 50 + 간격 10 */
 .card.expanded .card-detail { display: block; }
