@@ -276,16 +276,18 @@ const App = (() => {
     ]);
     const course = $('course');
     course.innerHTML = `
-      <h2 class="course-date">
-        ${dayNo}일차 · ${Utils.formatDate(selectedDate)}
-        ${isToday ? '<span class="today-badge">오늘</span>' : ''}
-      </h2>
+      <div class="course-head">
+        <h2 class="course-date">
+          ${dayNo}일차 · ${Utils.formatDate(selectedDate)}
+          ${isToday ? '<span class="today-badge">오늘</span>' : ''}
+        </h2>
+        <button type="button" class="btn btn-primary btn-sm" data-action="add">+ 일정 추가</button>
+      </div>
       ${fixed.length ? `<div class="card-list">${cardsHtml(fixed)}</div>` : ''}
       ${movable.length ? `<div id="day-cards" class="card-list">${cardsHtml(movable)}</div>` : ''}
       ${entries.length ? '' : '<p class="empty-day">아직 이 날의 일정이 없어요.</p>'}
       ${dayTotal ? `<p class="cost-total">💰 이 날 비용 <b>${Utils.escapeHtml(dayTotal)}</b></p>` : ''}
       <div class="course-actions">
-        <button type="button" class="btn btn-primary btn-wide" data-action="add">+ 일정 추가</button>
         <button type="button" class="btn btn-ghost btn-wide" data-action="export">내보내기</button>
       </div>`;
     if (courseDate !== selectedDate) course.scrollTop = 0; // 같은 날짜를 다시 그릴 때는 보던 위치 유지

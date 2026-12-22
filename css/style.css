@@ -380,9 +380,24 @@ h1, h2, p { margin: 0; }
 .date-tab.selected .day-no,
 .date-tab.selected .day-date { color: #fff; }
 
+/* 날짜 제목 + 오른쪽 '+ 일정 추가' (일정이 길어도 바로 추가할 수 있게 맨 위에, 사용자 요청) */
+.course-head {
+  position: sticky;   /* 일정을 아래로 내려도 날짜 줄과 버튼은 맨 위에 붙어 있다 */
+  top: -16px;         /* 코스 구역 위 여백(16px)만큼 올려 딱 붙게 */
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -16px -16px 8px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+}
+.course-head .btn { flex-shrink: 0; }
 .course-date {
   font-size: 16px;
-  margin-bottom: 16px;
+  margin: 0;
+  min-width: 0;
 }
 .course-date .today-badge {
   margin-left: 6px;
