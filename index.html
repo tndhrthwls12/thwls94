@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>여행기록</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+
+    <!-- ===== 화면 1: 여행 목록 ===== -->
+    <section id="screen-list" class="screen">
+      <header class="list-header">
+        <h1>나의 여행</h1>
+        <div class="list-actions">
+          <button type="button" id="btn-import" class="btn btn-ghost">불러오기</button>
+          <button type="button" id="btn-new-trip" class="btn btn-primary">+ 새 여행</button>
+        </div>
+      </header>
+
+      <main class="list-body">
+        <p id="list-empty" class="empty-msg" hidden>
+          아직 여행이 없어요.<br>위의 <b>+ 새 여행</b> 버튼으로 첫 여행을 만들어 보세요.
+        </p>
+
+        <section id="group-upcoming" class="trip-group" hidden>
+          <h2>다가오는 여행</h2>
+          <ul id="list-upcoming" class="trip-list"></ul>
+        </section>
+
+        <section id="group-past" class="trip-group" hidden>
+          <h2>지난 여행</h2>
+          <ul id="list-past" class="trip-list"></ul>
+        </section>
+      </main>
+    </section>
+
+    <!-- ===== 화면 2: 여행 상세 (이번 단계는 뼈대만) ===== -->
+    <section id="screen-detail" class="screen" hidden>
+      <!-- 여행 이름 : 지도 : 날짜 탭 : 일자별 코스 = 1 : 3 : 1 : 5 -->
+      <header class="detail-title">
+        <button type="button" id="btn-back" class="btn-icon" aria-label="여행 목록으로">←</button>
+        <div class="detail-title-text">
+          <h1 id="detail-name"></h1>
+          <p id="detail-sub"></p>
+        </div>
+        <div class="detail-menu">
+          <button type="button" id="btn-menu" class="btn-icon" aria-label="메뉴" aria-expanded="false">⋯</button>
+          <div id="menu-panel" class="menu-panel" hidden>
+            <button type="button" id="btn-edit-trip">여행 정보 수정</button>
+            <button type="button" id="btn-delete-trip" class="danger">여행 삭제</button>
+          </div>
+        </div>
+      </header>
+
+      <div id="map-area" class="detail-map"></div>
+
+      <!-- 날짜 탭: 여행 기간으로 자동 생성 (app.js의 renderDateTabs) -->
+      <!-- 양옆 화살표(‹ ›)는 마우스를 쓰는 PC에서만 보인다 -->
+      <div class="detail-tabs-wrap">
+        <button type="button" id="tab-prev" class="tab-arrow" aria-label="이전 날짜 보기">‹</button>
+        <nav id="date-tabs" class="detail-tabs" role="tablist" aria-label="여행 날짜"></nav>
+        <button type="button" id="tab-next" class="tab-arrow" aria-label="다음 날짜 보기">›</button>
+      </div>
+
+      <!-- 일자별 코스: 고른 날짜의 일정 (app.js의 renderCourse) -->
+      <main id="course" class="detail-course"></main>
+    </section>
+
+  </div>
+
+  <!-- ===== 여행 만들기 창 ===== -->
+  <dialog id="trip-dialog" class="dialog">
+    <form id="trip-form" method="dialog" novalidate>
+      <h2 id="trip-dialog-title">새 여행 만들기</h2>
+
+      <label class="field">
+        <span>여행 이름 <em>*</em></span>
+        <input type="text" name="name" maxlength="40" placeholder="예: 삿포로 겨울 여행" required>
+      </label>
+
+      <div class="field-row">
+        <label class="field">
+          <span>시작일 <em>*</em></span>
+          <input type="date" name="startDate" required>
+        </label>
+        <label class="field">
+          <span>종료일 <em>*</em></span>
+          <input type="date" name="endDate" required>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>여행지</span>
+        <input type="text" name="destination" maxlength="40" placeholder="예: 일본 삿포로">
+      </label>
+
+      <label class="field">
+        <span>동반인</span>
+        <input type="text" name="companions" maxlength="60" placeholder="예: 엄마, 동생 (없으면 비워 두세요)">
+      </label>
+
+      <p id="trip-form-error" class="form-error" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-trip-cancel" class="btn btn-ghost">취소</button>
+        <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== 일정 카드 입력 창 (추가·수정 같이 사용) ===== -->
+  <dialog id="item-dialog" class="dialog">
+    <form id="item-form" method="dialog" novalidate>
+      <h2 id="item-dialog-title">일정 추가</h2>
+
+      <!-- 1단계: 종류 고르기 -->
+      <div id="item-type-picker" class="type-picker">
+        <button type="button" data-type="transport"><b>🚆 교통</b><small>비행기·기차·버스 등</small></button>
+        <button type="button" data-type="stay"><b>🏠 숙소</b><small>기간 동안 매일 표시</small></button>
+        <button type="button" data-type="place"><b>📍 장소</b><small>관광지·식당·가게</small></button>
+        <button type="button" data-type="memo"><b>📝 메모</b><small>자유롭게 적기</small></button>
+      </div>
+
+      <!-- 2단계: 종류별 입력 칸 (cards.js의 formHtml이 채움) -->
+      <div id="item-fields"></div>
+
+      <p id="item-form-error" class="form-error" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-item-back" class="btn btn-ghost btn-left">← 종류</button>
+        <button type="button" id="btn-stay-delete-all" class="btn btn-ghost btn-left danger-text" hidden>숙소 전체 삭제</button>
+        <button type="button" id="btn-item-cancel" class="btn btn-ghost">취소</button>
+        <button type="submit" id="btn-item-save" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 스크립트 순서가 중요: 도구 → 저장소 → 지도 → 카드 → 앱 -->
+  <script src="js/utils.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/cards.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

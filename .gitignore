@@ -1,0 +1,26 @@
+# 개인 문서: 여행 계획이 담긴 명세서와 작업 안내는 공개하지 않는다
+Travel-app_PRD.md
+*.pdf
+CLAUDE.md
+**/CLAUDE.md
+.claude/
+
+# 보안: API 키·비밀값 파일은 절대 올리지 않는다
+.env
+.env.*
+*.key
+*.pem
+secrets*
+config.local.*
+
+# 백업·내보내기 파일(여행 데이터가 들어 있을 수 있음)
+*.json
+backup*/
+export*/
+
+# 시스템·편집기 임시 파일
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.bak
