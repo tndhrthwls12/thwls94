@@ -55,7 +55,9 @@ const Backup = (() => {
   }
 
   // 휴대폰 '공유하기'(카카오톡·드라이브 등)로 보낼 수 있는지
+  // PC(마우스 화면)에서는 숨긴다: 윈도우 공유로 PC 카카오톡에 넘기면 파일이 붙지 않았다(사용자 확인). PC는 '파일로 저장' 후 끌어다 놓기
   function canShareFile() {
+    if (!window.matchMedia('(pointer: coarse)').matches) return false;
     try {
       const f = shareFile('{}', 'test.json');
       return !!(navigator.canShare && navigator.canShare({ files: [f] }));
@@ -68,7 +70,8 @@ const Backup = (() => {
   async function share(text, name) {
     const file = shareFile(text, name);
     try {
-      await navigator.share({ files: [file], title: file.name });
+      // 파일만 넘긴다: 제목 글자를 같이 넘기면 카카오톡·OneDrive 등이 글자만 받고 파일을 버리는 경우가 있다
+      await navigator.share({ files: [file] });
       return true;
     } catch (e) {
       if (e && e.name === 'AbortError') return false; // 사용자가 공유 창을 닫음
